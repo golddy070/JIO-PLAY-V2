@@ -1756,6 +1756,8 @@ button:focus-visible,.menu-btn:focus-visible,.home-dot-btn:focus-visible{outline
     };
   }
   function isAdmin() { return currentUser && currentUser.role === "admin"; }
+  // Expose only a role boolean to the native backup module; never expose credentials.
+  window.JioPlayIsAdmin = isAdmin;
   function refreshCurrentUserRecord() {
     if (!currentUser) return null;
     if (currentUser.role === "admin") {
@@ -3586,18 +3588,29 @@ button:focus-visible,.menu-btn:focus-visible,.home-dot-btn:focus-visible{outline
     a.download = "jio-play-entries.csv"; a.click();
   };
   $("impBtn").onclick = function() {
-    if (!isAdmin()) return; var f = $("impFile").files[0]; if (!f) return;
+    var f = $("impFile").files[0]; if (!f) return;
     var reader = new FileReader();
     reader.onload = function() {
       try {
         var data = JSON.parse(reader.result);
         if (data && data.appName === "JIO-PLAY" && data.schemaVersion === 1 && data.data && typeof data.data === "object") {
-          var allowedBackupKeys = ["jio_play_slip_counter_v29","jio_play_heads_v24","jio_play_hist_v24","jio_play_users_v24","jio_play_results_v38","jio_play_result_slides_v1","jio_play_admin_announcement_v1","jio_play_result_speed_v1","jio_play_header_link_v1","jio_play_market_v39","jio_play_hi_v24","jio_play_session_mode_v24","jio_play_draft_v24","jio_play_ble_printer_device_id_v1"];
+          var restoringAdmin = !!isAdmin();
+          if (!restoringAdmin && data.backupRole !== "user") {
+            $("syncMsg").textContent = "This is an Admin backup. Only an Admin can restore it.";
+            return;
+          }
+          var adminBackupKeys = ["jio_play_slip_counter_v29","jio_play_heads_v24","jio_play_hist_v24","jio_play_users_v24","jio_play_results_v38","jio_play_result_slides_v1","jio_play_admin_announcement_v1","jio_play_result_speed_v1","jio_play_header_link_v1","jio_play_market_v39","jio_play_hi_v24","jio_play_session_mode_v24","jio_play_draft_v24","jio_play_ble_printer_device_id_v1"];
+          var userBackupKeys = ["jio_play_slip_counter_v29","jio_play_hist_v24","jio_play_results_v38","jio_play_hi_v24","jio_play_session_mode_v24","jio_play_draft_v24","jio_play_ble_printer_device_id_v1"];
+          var allowedBackupKeys = restoringAdmin ? adminBackupKeys : userBackupKeys;
           allowedBackupKeys.forEach(function(key) {
             if (Object.prototype.hasOwnProperty.call(data.data, key)) window.localStorage.setItem(key, JSON.stringify(data.data[key]));
           });
           $("syncMsg").textContent = "Device backup validated. Restoring and reopening JIO-PLAY...";
           window.setTimeout(function(){ window.location.reload(); }, 400);
+          return;
+        }
+        if (!isAdmin()) {
+          $("syncMsg").textContent = "Admin login required to restore this older backup format.";
           return;
         }
         if (Array.isArray(data.heads) && data.heads.length) { heads = data.heads; sv("jio_play_heads_v24", heads); }
@@ -3660,14 +3673,16 @@ function jpBackupMessage(message, isError) {
   if (el) { el.textContent = message; el.style.color = isError ? "#fda4af" : "#8fe0bd"; }
 }
 function jpReadBackupData() {
-  var data = {};
-  JP_BACKUP_KEYS.forEach(function(key) {
+  var data = {}, isAdminBackup = !!(window.JioPlayIsAdmin && window.JioPlayIsAdmin());
+  var userKeys = ["jio_play_slip_counter_v29","jio_play_hist_v24","jio_play_results_v38","jio_play_hi_v24","jio_play_session_mode_v24","jio_play_draft_v24","jio_play_ble_printer_device_id_v1"];
+  (isAdminBackup ? JP_BACKUP_KEYS : userKeys).forEach(function(key) {
     try { var raw = localStorage.getItem(key); if (raw !== null) data[key] = JSON.parse(raw); } catch (e) {}
   });
   return data;
 }
 function jpMakeBackupPayload() {
-  return { appName: "JIO-PLAY", schemaVersion: 1, createdAt: new Date().toISOString(), backupType: "device-private-storage", data: jpReadBackupData() };
+  var isAdminBackup = !!(window.JioPlayIsAdmin && window.JioPlayIsAdmin());
+  return { appName: "JIO-PLAY", schemaVersion: 1, backupRole: isAdminBackup ? "admin" : "user", createdAt: new Date().toISOString(), backupType: "device-private-storage", data: jpReadBackupData() };
 }
 async function jpListBackups() {
   try {
