@@ -127,3 +127,15 @@ jobs:
             Native Android or plugin changes still require a new APK.
           generate_release_notes: false
           make_latest: true
+
+      - name: Keep only the newest release and Build 10 rollback
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          CURRENT_TAG="jio-play-${GITHUB_RUN_NUMBER}"
+          KEEP_TAG="jio-play-10"
+          gh release list --limit 100 --json tagName --jq '.[].tagName' | while IFS= read -r tag; do
+            if [ "$tag" != "$CURRENT_TAG" ] && [ "$tag" != "$KEEP_TAG" ]; then
+              gh release delete "$tag" --cleanup-tag --yes
+            fi
+          done
