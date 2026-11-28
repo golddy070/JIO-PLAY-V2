@@ -2,5 +2,10 @@
   "appId": "com.jioplay.v2",
   "appName": "JIO-PLAY",
   "webDir": "www",
-  "bundledWebRuntime": false
+  "bundledWebRuntime": false,
+  "plugins": {
+    "LiveUpdate": {
+      "readyTimeout": 10000
+    }
+  }
 }
