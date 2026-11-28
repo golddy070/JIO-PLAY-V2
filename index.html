@@ -3755,9 +3755,12 @@ if (backupExportButton) backupExportButton.addEventListener("click", async funct
 
 // Self-hosted OTA updater. The bundle is published alongside each GitHub APK release.
 var jpLiveUpdatePlugin = null;
-var jpLiveUpdateReady = false;
+var jpLiveUpdateReady = false, jpIsNativePlatform = false;
 var jpLiveUpdateInit = (async function() {
   try {
+    var coreModule = await import("https://esm.sh/@capacitor/core@6.2.0");
+    jpIsNativePlatform = !!(coreModule.Capacitor && coreModule.Capacitor.isNativePlatform());
+    if (!jpIsNativePlatform) return true;
     var liveModule = await import("https://esm.sh/@capawesome/capacitor-live-update@6.6.0");
     jpLiveUpdatePlugin = liveModule.LiveUpdate;
     await jpLiveUpdatePlugin.ready();
@@ -3771,6 +3774,10 @@ var jpLiveUpdateInit = (async function() {
 window.JioLiveUpdate = {
   checkAndApply: async function() {
     var ready = await jpLiveUpdateInit;
+    if (!jpIsNativePlatform) {
+      window.location.reload();
+      return "Refreshing the latest JIO-PLAY web version...";
+    }
     if (!ready || !jpLiveUpdatePlugin || !jpLiveUpdateReady) {
       throw new Error("Live update engine is unavailable. Install the latest JIO-PLAY APK once.");
     }
@@ -3800,10 +3807,10 @@ window.JioLiveUpdate = {
         artifactType: "zip"
       });
     }
-    await jpLiveUpdatePlugin.setNextBundle({ bundleId: bundleId });
     if (!window.confirm("A JIO-PLAY update is ready. Apply it now? Your saved slips and login data remain on this device.")) {
-      return "Update downloaded. It will be ready the next time you choose Update App.";
+      return "Update downloaded but not applied. You can apply it later from Update App.";
     }
+    await jpLiveUpdatePlugin.setNextBundle({ bundleId: bundleId });
     await jpLiveUpdatePlugin.reload();
     return "Applying JIO-PLAY update...";
   }
