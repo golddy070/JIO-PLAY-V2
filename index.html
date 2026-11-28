@@ -3811,7 +3811,7 @@ window.JioLiveUpdate = {
     var bundleAsset = (release.assets || []).find(function(asset){ return asset.name === "JIO-PLAY-web.zip"; });
     if (!bundleAsset) throw new Error("This release does not contain a web-update bundle yet.");
     var bundleId = String(release.tag_name || "");
-    var compatibilityMatch = String(release.body || "").match(/Native compatibility:\\s*(\\d+)/i);
+    var compatibilityMatch = String(release.body || "").match(/Native compatibility:\s*(\d+)/i);
     if (!/^jio-play-[0-9]+$/.test(bundleId) || !compatibilityMatch) throw new Error("The GitHub release update metadata is invalid.");
     var installedCompatibility = Number(window.JIO_PLAY_NATIVE_COMPATIBILITY || 0);
     if (Number(compatibilityMatch[1]) !== installedCompatibility) {
