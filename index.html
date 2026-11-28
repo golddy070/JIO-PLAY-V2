@@ -2242,14 +2242,27 @@ button:focus-visible,.menu-btn:focus-visible,.home-dot-btn:focus-visible{outline
   if ($("loginBtn")) $("loginBtn").addEventListener("click", attemptLogin);
   if ($("loginPass")) $("loginPass").addEventListener("keydown", function(e) { if (e.key === "Enter") attemptLogin(); });
   if ($("logoutBtn")) $("logoutBtn").addEventListener("click", async function(){closeDrawer();clearLoginSession();showLogin();if(supabaseClient){try{await supabaseClient.auth.signOut();}catch(e){}}});
-  if ($("updateAppBtn")) $("updateAppBtn").addEventListener("click", function(){
+  if ($("updateAppBtn")) $("updateAppBtn").addEventListener("click", async function(){
     closeDrawer();
-    var msg = $("updateAppMsg"), btn = this;
+    var msg = $("updateAppMsg"), btn = this, label = btn.querySelector("span");
     btn.disabled = true;
-    btn.querySelector("span").textContent = "Checking...";
-    if (msg) msg.textContent = "Checking the latest JIO PLAY version...";
-    var target = window.location.origin + window.location.pathname + "?jio_update=" + Date.now();
-    window.setTimeout(function(){ window.location.replace(target); }, 250);
+    if (label) label.textContent = "Checking...";
+    if (msg) msg.textContent = "Checking for a compatible JIO-PLAY update...";
+    try {
+      if (window.JioLiveUpdate && typeof window.JioLiveUpdate.checkAndApply === "function") {
+        var updateMessage = await window.JioLiveUpdate.checkAndApply();
+        if (msg && updateMessage) msg.textContent = updateMessage;
+      } else if (window.location.protocol === "capacitor:") {
+        throw new Error("Live update engine is not installed. Install the latest JIO-PLAY APK once to enable future web updates.");
+      } else {
+        window.location.reload();
+      }
+    } catch (e) {
+      if (msg) msg.textContent = "Update not applied: " + (e && e.message ? e.message : "Please try again.");
+    } finally {
+      btn.disabled = false;
+      if (label) label.textContent = "12. Update App";
+    }
   });
   $("announcementPublishBtn").addEventListener("click",saveAdminAnnouncement);
   $("announcementHideBtn").addEventListener("click",hideAdminAnnouncement);
@@ -3604,6 +3617,7 @@ button:focus-visible,.menu-btn:focus-visible,.home-dot-btn:focus-visible{outline
 })();
 </script>
 
+<script>window.JIO_PLAY_BUILD_ID="__JIO_PLAY_BUILD_ID__";window.JIO_PLAY_NATIVE_COMPATIBILITY=Number("__JIO_PLAY_NATIVE_COMPATIBILITY__")||0;</script>
 <script type="module">
 import { Share } from "https://esm.sh/@capacitor/share@6.0.2";
 import { Filesystem, Directory } from "https://esm.sh/@capacitor/filesystem@6.0.4";
@@ -3738,6 +3752,65 @@ if (backupExportButton) backupExportButton.addEventListener("click", async funct
     } else jpBackupMessage("Private device backup active · latest " + new Date(jpLastBackupAt).toLocaleString());
   } catch (e) { console.warn("JIO-PLAY startup backup check failed", e); }
 })();
+
+// Self-hosted OTA updater. The bundle is published alongside each GitHub APK release.
+var jpLiveUpdatePlugin = null;
+var jpLiveUpdateReady = false;
+var jpLiveUpdateInit = (async function() {
+  try {
+    var liveModule = await import("https://esm.sh/@capawesome/capacitor-live-update@6.6.0");
+    jpLiveUpdatePlugin = liveModule.LiveUpdate;
+    await jpLiveUpdatePlugin.ready();
+    jpLiveUpdateReady = true;
+    return true;
+  } catch (e) {
+    console.warn("JIO-PLAY live update engine unavailable", e);
+    return false;
+  }
+})();
+window.JioLiveUpdate = {
+  checkAndApply: async function() {
+    var ready = await jpLiveUpdateInit;
+    if (!ready || !jpLiveUpdatePlugin || !jpLiveUpdateReady) {
+      throw new Error("Live update engine is unavailable. Install the latest JIO-PLAY APK once.");
+    }
+    var releaseResponse = await fetch("https://api.github.com/repos/golddy070/JIO-PLAY-V2/releases/latest", {
+      headers: { "Accept": "application/vnd.github+json" },
+      cache: "no-store"
+    });
+    if (!releaseResponse.ok) throw new Error("Could not check GitHub releases (HTTP " + releaseResponse.status + ").");
+    var release = await releaseResponse.json();
+    var manifestAsset = (release.assets || []).find(function(asset){ return asset.name === "JIO-PLAY-web.json"; });
+    var bundleAsset = (release.assets || []).find(function(asset){ return asset.name === "JIO-PLAY-web.zip"; });
+    if (!manifestAsset || !bundleAsset) throw new Error("This release does not contain a web-update bundle yet.");
+    var manifestResponse = await fetch(manifestAsset.browser_download_url, { cache: "no-store" });
+    if (!manifestResponse.ok) throw new Error("Could not read the update manifest.");
+    var manifest = await manifestResponse.json();
+    if (!manifest || manifest.appId !== "com.jioplay.v2" || !manifest.bundleId) throw new Error("The update manifest is invalid.");
+    var installedCompatibility = Number(window.JIO_PLAY_NATIVE_COMPATIBILITY || 0);
+    if (Number(manifest.nativeCompatibility) !== installedCompatibility) {
+      throw new Error("This update needs a newer Android APK. Install the latest APK once; compatible web updates will then install without APK replacement.");
+    }
+    var installedBuild = String(window.JIO_PLAY_BUILD_ID || "");
+    if (manifest.bundleId === installedBuild) return "JIO-PLAY is already up to date.";
+    if (!/^jio-play-[0-9]+$/.test(String(manifest.bundleId))) throw new Error("The update bundle ID is invalid.");
+    var downloaded = await jpLiveUpdatePlugin.getBundles();
+    var knownBundles = downloaded && Array.isArray(downloaded.bundleIds) ? downloaded.bundleIds : [];
+    if (knownBundles.indexOf(manifest.bundleId) < 0) {
+      await jpLiveUpdatePlugin.downloadBundle({
+        url: bundleAsset.browser_download_url,
+        bundleId: manifest.bundleId,
+        artifactType: "zip"
+      });
+    }
+    await jpLiveUpdatePlugin.setNextBundle({ bundleId: manifest.bundleId });
+    if (!window.confirm("A JIO-PLAY update is ready. Apply it now? Your saved slips and login data remain on this device.")) {
+      return "Update downloaded. It will be ready the next time you choose Update App.";
+    }
+    await jpLiveUpdatePlugin.reload();
+    return "Applying JIO-PLAY update...";
+  }
+};
 
 var BleClient = null;
 var printerDeviceId = null, printerServiceId = null, printerCharacteristicId = null;
