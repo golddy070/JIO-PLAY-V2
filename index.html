@@ -1758,6 +1758,7 @@ button:focus-visible,.menu-btn:focus-visible,.home-dot-btn:focus-visible{outline
   function isAdmin() { return currentUser && currentUser.role === "admin"; }
   // Expose only a role boolean to the native backup module; never expose credentials.
   window.JioPlayIsAdmin = isAdmin;
+  window.JioPlayIsLoggedIn = function() { return !!currentUser; };
   function refreshCurrentUserRecord() {
     if (!currentUser) return null;
     if (currentUser.role === "admin") {
@@ -2154,6 +2155,7 @@ button:focus-visible,.menu-btn:focus-visible,.home-dot-btn:focus-visible{outline
     applyRolePermissions(); fillHeads(); updateSessionUI(); renderDesk(); renderUserList(); renderMarketTab();
     // Always start with New Slip and hide every other page after login.
     switchTab(1);
+    try { window.dispatchEvent(new CustomEvent("jio-play-session-ready")); } catch (e) {}
     if (supabaseClient) pullStateFromSupabase(true);
   }
   function showLogin() {
@@ -3711,6 +3713,7 @@ async function jpCreateBackup(force) {
   } finally { jpBackupBusy = false; }
 }
 function jpScheduleBackup() {
+  if (!window.JioPlayIsLoggedIn || !window.JioPlayIsLoggedIn()) return;
   if (jpBackupTimer) clearTimeout(jpBackupTimer);
   jpBackupTimer = setTimeout(async function() {
     try {
@@ -3753,7 +3756,8 @@ if (backupExportButton) backupExportButton.addEventListener("click", async funct
   catch (e) { jpBackupMessage("Backup export failed: " + (e.message || "Unknown error"), true); }
   finally { this.disabled = false; }
 });
-(async function() {
+async function jpEnsureStartupBackup() {
+  if (!window.JioPlayIsLoggedIn || !window.JioPlayIsLoggedIn()) return;
   try {
     var backups = await jpListBackups();
     if (backups.length) {
@@ -3766,7 +3770,9 @@ if (backupExportButton) backupExportButton.addEventListener("click", async funct
       if (result) jpBackupMessage("Automatic daily device backup saved · " + new Date(result.createdAt).toLocaleString());
     } else jpBackupMessage("Private device backup active · latest " + new Date(jpLastBackupAt).toLocaleString());
   } catch (e) { console.warn("JIO-PLAY startup backup check failed", e); }
-})();
+}
+window.addEventListener("jio-play-session-ready", jpEnsureStartupBackup);
+if (window.JioPlayIsLoggedIn && window.JioPlayIsLoggedIn()) jpEnsureStartupBackup();
 
 // Self-hosted OTA updater. The bundle is published alongside each GitHub APK release.
 var jpLiveUpdatePlugin = null;
