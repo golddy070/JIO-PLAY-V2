@@ -3837,6 +3837,41 @@ window.JioLiveUpdate = {
   }
 };
 
+// Automatically download and stage compatible web updates in the background.
+// They are activated on the next app start, so an active slip/admin workflow is
+// never interrupted by a forced reload.
+(async function jpAutoStageLatestWebUpdate() {
+  var ready = await jpLiveUpdateInit;
+  if (!ready || !jpIsNativePlatform || !jpLiveUpdateReady || !jpLiveUpdatePlugin) return;
+  try {
+    var lastCheck = 0;
+    try { lastCheck = Number(localStorage.getItem("jio_play_ota_check_at_v1") || 0); } catch (e) {}
+    if (lastCheck && Date.now() - lastCheck < 30 * 60 * 1000) return;
+    try { localStorage.setItem("jio_play_ota_check_at_v1", String(Date.now())); } catch (e) {}
+    var response = await fetch("https://api.github.com/repos/golddy070/JIO-PLAY-V2/releases/latest", {
+      headers: { "Accept": "application/vnd.github+json" }, cache: "no-store"
+    });
+    if (!response.ok) return;
+    var release = await response.json();
+    var asset = (release.assets || []).find(function(item){ return item.name === "JIO-PLAY-web.zip"; });
+    var compatibility = String(release.body || "").match(/Native compatibility:\s*(\d+)/i);
+    var bundleId = String(release.tag_name || "");
+    if (!asset || !/^jio-play-[0-9]+$/.test(bundleId) || !compatibility) return;
+    if (Number(compatibility[1]) !== Number(window.JIO_PLAY_NATIVE_COMPATIBILITY || 0)) return;
+    if (bundleId === String(window.JIO_PLAY_BUILD_ID || "")) return;
+    var downloaded = await jpLiveUpdatePlugin.getBundles();
+    var known = downloaded && Array.isArray(downloaded.bundleIds) ? downloaded.bundleIds : [];
+    if (known.indexOf(bundleId) < 0) {
+      await jpLiveUpdatePlugin.downloadBundle({ url: asset.browser_download_url, bundleId: bundleId, artifactType: "zip" });
+    }
+    await jpLiveUpdatePlugin.setNextBundle({ bundleId: bundleId });
+    var status = document.getElementById("updateAppMsg");
+    if (status) status.textContent = "A compatible update is ready. It will apply the next time JIO-PLAY starts.";
+  } catch (e) {
+    console.warn("JIO-PLAY automatic web update check failed", e);
+  }
+})();
+
 var BleClient = null;
 var printerDeviceId = null, printerServiceId = null, printerCharacteristicId = null;
 var printerUsesNoResponse = false, printerConnected = false;
