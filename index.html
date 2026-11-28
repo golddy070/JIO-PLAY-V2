@@ -3782,7 +3782,7 @@ var jpLiveUpdateInit = (async function() {
     var coreModule = await import("https://esm.sh/@capacitor/core@6.2.0");
     jpIsNativePlatform = !!(coreModule.Capacitor && coreModule.Capacitor.isNativePlatform());
     if (!jpIsNativePlatform) return true;
-    var liveModule = await import("https://esm.sh/@capawesome/capacitor-live-update@6.6.0");
+    var liveModule = await import("https://esm.sh/@capawesome/capacitor-live-update@6.7.0");
     jpLiveUpdatePlugin = liveModule.LiveUpdate;
     await jpLiveUpdatePlugin.ready();
     jpLiveUpdateReady = true;
