@@ -68,12 +68,12 @@ jobs:
           source = path.read_text()
           build_number = os.environ["BUILD_NUMBER"]
           source, code_count = re.subn(
-              r"(?m)^(\\s*versionCode\\s+)\\d+\\s*$",
+              r"(?m)^(\s*versionCode\s+)\d+\s*$",
               lambda match: match.group(1) + build_number,
               source,
           )
           source, name_count = re.subn(
-              r"""(?m)^(\\s*versionName\\s+)[\"'][^\"']+[\"']\\s*$""",
+              r"""(?m)^(\s*versionName\s+)["'][^"']+["']\s*$""",
               lambda match: match.group(1) + '"1.0.' + build_number + '"',
               source,
           )
