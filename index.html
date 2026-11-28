@@ -1826,6 +1826,8 @@ button:focus-visible,.menu-btn:focus-visible,.home-dot-btn:focus-visible{outline
   var slideSpeed = Math.max(4, Math.min(5, Number(ld("jio_play_result_speed_v1", 5)) || 5));
   var headerLinkUrl = String(ld("jio_play_header_link_v1", "") || "");
   var activeResultSlide = 0, editingResultSlide = -1, resultSlideDayKey = getHisabDayInfo(Date.now()).key;
+  // Keep expandable admin panels closed unless the admin explicitly opens them.
+  var resultAdminPanelOpen = false, linkSettingsPanelOpen = false;
   var marketConfig = normalizeMarketConfig(ld("jio_play_market_v39", {}), heads);
   sv("jio_play_market_v39", marketConfig);
   var currentUser = null;
@@ -2088,15 +2090,19 @@ button:focus-visible,.menu-btn:focus-visible,.home-dot-btn:focus-visible{outline
   function applyRolePermissions() {
     var admin = isAdmin();
     document.querySelectorAll(".admin-only").forEach(function(el) {
-      // Expandable manager panels have their own user-controlled visibility.
-      // Permission refreshes must never remove their "hide" class.
-      if (el.id === "resultAdminPanel" || el.id === "linkSettingsPanel") return;
+      if (el.id === "resultAdminPanel") {
+        el.classList.toggle("hide", !admin || !resultAdminPanelOpen);
+        return;
+      }
+      if (el.id === "linkSettingsPanel") {
+        el.classList.toggle("hide", !admin || !linkSettingsPanelOpen);
+        return;
+      }
       el.classList.toggle("hide", !admin);
     });
-    // Only force-close expandable admin panels when the current account is not an admin.
     if (!admin) {
-      if ($("resultAdminPanel")) $("resultAdminPanel").classList.add("hide");
-      if ($("linkSettingsPanel")) $("linkSettingsPanel").classList.add("hide");
+      resultAdminPanelOpen = false;
+      linkSettingsPanelOpen = false;
     }
     if ($("vPanelTitle")) $("vPanelTitle").textContent = admin ? "Publish & Verify Result" : "Verify Result (Read-Only)";
     if ($("vRunBtn")) $("vRunBtn").textContent = admin ? "Verify Entries" : "Verify My Entries";
@@ -3221,12 +3227,23 @@ button:focus-visible,.menu-btn:focus-visible,.home-dot-btn:focus-visible{outline
   }
 
   $("openMenu").onclick = openDrawer; $("closeMenu").onclick = closeDrawer; $("drawerBackdrop").onclick = closeDrawer;
-  $("toggleSlidesManager").onclick = function(){ $("resultAdminPanel").classList.toggle("hide"); };
+  $("toggleSlidesManager").onclick = function(){
+    if (!isAdmin()) return;
+    resultAdminPanelOpen = !resultAdminPanelOpen;
+    $("resultAdminPanel").classList.toggle("hide", !resultAdminPanelOpen);
+    this.setAttribute("aria-expanded", resultAdminPanelOpen ? "true" : "false");
+  };
   if ($("toggleHisabResults")) $("toggleHisabResults").onclick = function() {
     var panel = $("hisabResultsList"), opening = panel.classList.contains("hide");
     panel.classList.toggle("hide", !opening); this.setAttribute("aria-expanded", opening ? "true" : "false");
   };
-  $("toggleLinkSettings").onclick = function(){ $("linkSettingsPanel").classList.toggle("hide"); $("headerLinkInput").value=headerLinkUrl; };
+  $("toggleLinkSettings").onclick = function(){
+    if (!isAdmin()) return;
+    linkSettingsPanelOpen = !linkSettingsPanelOpen;
+    $("linkSettingsPanel").classList.toggle("hide", !linkSettingsPanelOpen);
+    this.setAttribute("aria-expanded", linkSettingsPanelOpen ? "true" : "false");
+    if (linkSettingsPanelOpen) $("headerLinkInput").value=headerLinkUrl;
+  };
   $("saveHeaderLinkBtn").onclick = function(){ if(!isAdmin())return; var v=$("headerLinkInput").value.trim(); if(v && v.indexOf("https://")!==0 && v.indexOf("http://")!==0){ $("headerLinkMsg").textContent="Use a full https:// or http:// URL."; return; } headerLinkUrl=v; sv("jio_play_header_link_v1",headerLinkUrl); $("quickNewBtn").classList.toggle("is-unconfigured",!headerLinkUrl); $("headerLinkMsg").textContent="Link saved ✓"; pushMetaToSupabase(); };
   $("manualRefreshBtn").onclick = async function() {
     if (!currentUser || !supabaseClient) { $("manualRefreshMsg").textContent = "Please sign in and check your connection."; return; }
