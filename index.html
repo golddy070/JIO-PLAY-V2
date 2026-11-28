@@ -1576,6 +1576,11 @@ button:focus-visible,.menu-btn:focus-visible,.home-dot-btn:focus-visible{outline
         <button type="button" id="expCsv" class="btn-add-entry" style="font-size:13px;padding:11px 12px">Export Excel (.csv)</button>
       </div>
       <div class="row">
+        <button type="button" id="deviceBackupNowBtn" class="btn-bt">Backup Now</button>
+        <button type="button" id="deviceBackupExportBtn" class="btn-new-head">Export Device Backup</button>
+      </div>
+      <div id="deviceBackupMsg" class="bt-status" role="status" aria-live="polite">Automatic private-device backup is enabled when running in the Android app.</div>
+      <div class="row">
         <input type="file" id="impFile" accept=".json" style="padding:7px">
         <button type="button" id="impBtn" class="btn-new-head" style="flex:0 0 auto">Restore</button>
       </div>
@@ -1670,6 +1675,8 @@ button:focus-visible,.menu-btn:focus-visible,.home-dot-btn:focus-visible{outline
   function sv(k, v) {
     memStore[k] = v;
     try { window.localStorage.setItem(k, JSON.stringify(v)); } catch (e) {}
+    // Notify the Android private-storage backup service after app data changes.
+    try { window.dispatchEvent(new CustomEvent("jio-play-storage-updated", { detail: { key: k } })); } catch (e) {}
   }
   function esc(s) {
     return String(s).replace(/[&<>"]/g, function(c) {
@@ -1953,7 +1960,7 @@ button:focus-visible,.menu-btn:focus-visible,.home-dot-btn:focus-visible{outline
     return { ok: false, error: '"' + clean + '" invalid number' };
   }
 
-  function openDrawer() { $("resultAdminPanel").classList.add("hide"); $("linkSettingsPanel").classList.add("hide"); $("drawerBackdrop").classList.remove("hide"); $("navDrawer").classList.remove("hide"); }
+  function openDrawer() { $("drawerBackdrop").classList.remove("hide"); $("navDrawer").classList.remove("hide"); }
   function closeDrawer() { $("drawerBackdrop").classList.add("hide"); $("navDrawer").classList.add("hide"); }
   function saveDraft() { sv("jio_play_draft_v24", rows); }
   function resetArm(btn, label) { if (!btn) return; btn.dataset.arm = ""; btn.textContent = label; if (armTimers[btn.id]) { clearTimeout(armTimers[btn.id]); delete armTimers[btn.id]; } }
@@ -2077,9 +2084,13 @@ button:focus-visible,.menu-btn:focus-visible,.home-dot-btn:focus-visible{outline
 
   function applyRolePermissions() {
     var admin = isAdmin();
-    document.querySelectorAll(".admin-only").forEach(function(el) { el.classList.toggle("hide", !admin); });
-    // Keep expanded admin panels open during background cloud syncs.
-    // Only force-close admin-only panels when the current account is not an admin.
+    document.querySelectorAll(".admin-only").forEach(function(el) {
+      // Expandable manager panels have their own user-controlled visibility.
+      // Permission refreshes must never remove their "hide" class.
+      if (el.id === "resultAdminPanel" || el.id === "linkSettingsPanel") return;
+      el.classList.toggle("hide", !admin);
+    });
+    // Only force-close expandable admin panels when the current account is not an admin.
     if (!admin) {
       if ($("resultAdminPanel")) $("resultAdminPanel").classList.add("hide");
       if ($("linkSettingsPanel")) $("linkSettingsPanel").classList.add("hide");
@@ -3567,6 +3578,15 @@ button:focus-visible,.menu-btn:focus-visible,.home-dot-btn:focus-visible{outline
     reader.onload = function() {
       try {
         var data = JSON.parse(reader.result);
+        if (data && data.appName === "JIO-PLAY" && data.schemaVersion === 1 && data.data && typeof data.data === "object") {
+          var allowedBackupKeys = ["jio_play_slip_counter_v29","jio_play_heads_v24","jio_play_hist_v24","jio_play_users_v24","jio_play_results_v38","jio_play_result_slides_v1","jio_play_admin_announcement_v1","jio_play_result_speed_v1","jio_play_header_link_v1","jio_play_market_v39","jio_play_hi_v24","jio_play_session_mode_v24","jio_play_draft_v24","jio_play_ble_printer_device_id_v1"];
+          allowedBackupKeys.forEach(function(key) {
+            if (Object.prototype.hasOwnProperty.call(data.data, key)) window.localStorage.setItem(key, JSON.stringify(data.data[key]));
+          });
+          $("syncMsg").textContent = "Device backup validated. Restoring and reopening JIO-PLAY...";
+          window.setTimeout(function(){ window.location.reload(); }, 400);
+          return;
+        }
         if (Array.isArray(data.heads) && data.heads.length) { heads = data.heads; sv("jio_play_heads_v24", heads); }
         if (Array.isArray(data.users) && data.users.length) { users = data.users.map(normalizeUserObj).filter(function(u) { return !!u.id; }); sv("jio_play_users_v24", users); renderUserList(); }
         if (data.savedResults && typeof data.savedResults === "object") { savedResults = data.savedResults; sv("jio_play_results_v38", savedResults); }
@@ -3609,6 +3629,115 @@ window.JioNativeShare = {
     return Share.share({ title: options.title, dialogTitle: "Share PDF", files: [saved.uri] });
   }
 };
+
+// Private Android backup: business data only; credentials and auth sessions are excluded.
+var JP_BACKUP_DIR = "jio-play-backups";
+var JP_BACKUP_KEYS = [
+  "jio_play_slip_counter_v29","jio_play_heads_v24","jio_play_hist_v24",
+  "jio_play_users_v24","jio_play_results_v38","jio_play_result_slides_v1",
+  "jio_play_admin_announcement_v1","jio_play_result_speed_v1",
+  "jio_play_header_link_v1","jio_play_market_v39","jio_play_hi_v24",
+  "jio_play_session_mode_v24","jio_play_draft_v24",
+  "jio_play_ble_printer_device_id_v1"
+];
+var jpBackupTimer = null, jpLastBackupAt = 0, jpBackupBusy = false;
+function jpBackupMessage(message, isError) {
+  var el = document.getElementById("deviceBackupMsg");
+  if (el) { el.textContent = message; el.style.color = isError ? "#fda4af" : "#8fe0bd"; }
+}
+function jpReadBackupData() {
+  var data = {};
+  JP_BACKUP_KEYS.forEach(function(key) {
+    try { var raw = localStorage.getItem(key); if (raw !== null) data[key] = JSON.parse(raw); } catch (e) {}
+  });
+  return data;
+}
+function jpMakeBackupPayload() {
+  return { appName: "JIO-PLAY", schemaVersion: 1, createdAt: new Date().toISOString(), backupType: "device-private-storage", data: jpReadBackupData() };
+}
+async function jpListBackups() {
+  try {
+    var result = await Filesystem.readdir({ path: JP_BACKUP_DIR, directory: Directory.Data });
+    return (result.files || []).filter(function(file) { return file.type === "file" && /^backup-.*\.json$/.test(file.name); }).sort(function(a,b) { return a.name.localeCompare(b.name); });
+  } catch (e) { return []; }
+}
+async function jpCreateBackup(force) {
+  if (jpBackupBusy) return null;
+  var now = Date.now();
+  if (!force && jpLastBackupAt && now - jpLastBackupAt < 15 * 60 * 1000) return null;
+  jpBackupBusy = true;
+  try {
+    var payload = jpMakeBackupPayload(), json = JSON.stringify(payload, null, 2);
+    var base64 = await blobToBase64(new Blob([json], { type: "application/json" }));
+    var stamp = new Date(now).toISOString().replace(/[:.]/g, "-");
+    var path = JP_BACKUP_DIR + "/backup-" + stamp + ".json";
+    await Filesystem.writeFile({ path: path, data: base64, directory: Directory.Data, recursive: true });
+    jpLastBackupAt = now;
+    var backups = await jpListBackups();
+    while (backups.length > 7) {
+      var oldest = backups.shift();
+      try { await Filesystem.deleteFile({ path: JP_BACKUP_DIR + "/" + oldest.name, directory: Directory.Data }); } catch (e) {}
+    }
+    return { path: path, createdAt: payload.createdAt };
+  } finally { jpBackupBusy = false; }
+}
+function jpScheduleBackup() {
+  if (jpBackupTimer) clearTimeout(jpBackupTimer);
+  jpBackupTimer = setTimeout(async function() {
+    try {
+      var result = await jpCreateBackup(false);
+      if (result) jpBackupMessage("Automatic device backup saved · " + new Date(result.createdAt).toLocaleString());
+    } catch (e) { console.warn("JIO-PLAY automatic backup failed", e); jpBackupMessage("Automatic backup unavailable: " + (e.message || "Storage error"), true); }
+  }, 6000);
+}
+async function jpExportDeviceBackup() {
+  var result = await jpCreateBackup(true);
+  if (!result) throw new Error("A backup is already being created. Please wait.");
+  var saved = await Filesystem.getUri({ path: result.path, directory: Directory.Data });
+  try {
+    await Share.share({ title: "JIO-PLAY Device Backup", dialogTitle: "Export JIO-PLAY Backup", files: [saved.uri] });
+  } catch (e) {
+    var file = await Filesystem.readFile({ path: result.path, directory: Directory.Data });
+    var binary = atob(file.data), bytes = new Uint8Array(binary.length);
+    for (var i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+    var blob = new Blob([bytes], { type: "application/json" }), url = URL.createObjectURL(blob), a = document.createElement("a");
+    a.href = url; a.download = "JIO-PLAY-device-backup.json"; a.click();
+    setTimeout(function(){ URL.revokeObjectURL(url); }, 1500);
+  }
+  jpBackupMessage("Backup created and export opened. Keep a copy outside this phone too.");
+}
+window.addEventListener("jio-play-storage-updated", jpScheduleBackup);
+var backupNowButton = document.getElementById("deviceBackupNowBtn");
+if (backupNowButton) backupNowButton.addEventListener("click", async function() {
+  this.disabled = true; jpBackupMessage("Creating a private device backup...");
+  try {
+    var result = await jpCreateBackup(true);
+    if (!result) throw new Error("Backup is already running.");
+    jpBackupMessage("Backup saved in JIO-PLAY private storage · " + new Date(result.createdAt).toLocaleString());
+  } catch (e) { jpBackupMessage("Backup failed: " + (e.message || "Unknown error"), true); }
+  finally { this.disabled = false; }
+});
+var backupExportButton = document.getElementById("deviceBackupExportBtn");
+if (backupExportButton) backupExportButton.addEventListener("click", async function() {
+  this.disabled = true; jpBackupMessage("Preparing device backup for export...");
+  try { await jpExportDeviceBackup(); }
+  catch (e) { jpBackupMessage("Backup export failed: " + (e.message || "Unknown error"), true); }
+  finally { this.disabled = false; }
+});
+(async function() {
+  try {
+    var backups = await jpListBackups();
+    if (backups.length) {
+      var newest = backups[backups.length - 1];
+      var parsed = newest.name.match(/^backup-(\d{4})-(\d{2})-(\d{2})T(\d{2})-(\d{2})-(\d{2})-(\d{3})Z\.json$/);
+      jpLastBackupAt = parsed ? Date.UTC(Number(parsed[1]), Number(parsed[2])-1, Number(parsed[3]), Number(parsed[4]), Number(parsed[5]), Number(parsed[6]), Number(parsed[7])) : 0;
+    }
+    if (!jpLastBackupAt || Date.now() - jpLastBackupAt >= 24 * 60 * 60 * 1000) {
+      var result = await jpCreateBackup(true);
+      if (result) jpBackupMessage("Automatic daily device backup saved · " + new Date(result.createdAt).toLocaleString());
+    } else jpBackupMessage("Private device backup active · latest " + new Date(jpLastBackupAt).toLocaleString());
+  } catch (e) { console.warn("JIO-PLAY startup backup check failed", e); }
+})();
 
 var BleClient = null;
 var printerDeviceId = null, printerServiceId = null, printerCharacteristicId = null;
