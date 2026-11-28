@@ -57,6 +57,35 @@ jobs:
       - name: Generate native Android project
         run: npx cap add android
 
+      - name: Set increasing Android app version
+        env:
+          BUILD_NUMBER: ${{ github.run_number }}
+        run: |
+          python3 - <<'PY'
+          import os, re
+          from pathlib import Path
+          path = Path("android/app/build.gradle")
+          source = path.read_text()
+          build_number = os.environ["BUILD_NUMBER"]
+          source, code_count = re.subn(
+              r"(?m)^(\\s*versionCode\\s+)\\d+\\s*$",
+              lambda match: match.group(1) + build_number,
+              source,
+          )
+          source, name_count = re.subn(
+              r"""(?m)^(\\s*versionName\\s+)[\"'][^\"']+[\"']\\s*$""",
+              lambda match: match.group(1) + '"1.0.' + build_number + '"',
+              source,
+          )
+          if code_count != 1 or name_count != 1:
+              raise SystemExit(
+                  f"Expected one versionCode and versionName; found {code_count} and {name_count}"
+              )
+          path.write_text(source)
+          print(f"Configured Android versionCode={build_number}, versionName=1.0.{build_number}")
+          PY
+          grep -E 'versionCode|versionName' android/app/build.gradle
+
       - name: Sync Capacitor plugins
         run: npx cap sync android
 
