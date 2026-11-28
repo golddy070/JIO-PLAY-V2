@@ -3780,30 +3780,27 @@ window.JioLiveUpdate = {
     });
     if (!releaseResponse.ok) throw new Error("Could not check GitHub releases (HTTP " + releaseResponse.status + ").");
     var release = await releaseResponse.json();
-    var manifestAsset = (release.assets || []).find(function(asset){ return asset.name === "JIO-PLAY-web.json"; });
     var bundleAsset = (release.assets || []).find(function(asset){ return asset.name === "JIO-PLAY-web.zip"; });
-    if (!manifestAsset || !bundleAsset) throw new Error("This release does not contain a web-update bundle yet.");
-    var manifestResponse = await fetch(manifestAsset.browser_download_url, { cache: "no-store" });
-    if (!manifestResponse.ok) throw new Error("Could not read the update manifest.");
-    var manifest = await manifestResponse.json();
-    if (!manifest || manifest.appId !== "com.jioplay.v2" || !manifest.bundleId) throw new Error("The update manifest is invalid.");
+    if (!bundleAsset) throw new Error("This release does not contain a web-update bundle yet.");
+    var bundleId = String(release.tag_name || "");
+    var compatibilityMatch = String(release.body || "").match(/Native compatibility:\\s*(\\d+)/i);
+    if (!/^jio-play-[0-9]+$/.test(bundleId) || !compatibilityMatch) throw new Error("The GitHub release update metadata is invalid.");
     var installedCompatibility = Number(window.JIO_PLAY_NATIVE_COMPATIBILITY || 0);
-    if (Number(manifest.nativeCompatibility) !== installedCompatibility) {
+    if (Number(compatibilityMatch[1]) !== installedCompatibility) {
       throw new Error("This update needs a newer Android APK. Install the latest APK once; compatible web updates will then install without APK replacement.");
     }
     var installedBuild = String(window.JIO_PLAY_BUILD_ID || "");
-    if (manifest.bundleId === installedBuild) return "JIO-PLAY is already up to date.";
-    if (!/^jio-play-[0-9]+$/.test(String(manifest.bundleId))) throw new Error("The update bundle ID is invalid.");
+    if (bundleId === installedBuild) return "JIO-PLAY is already up to date.";
     var downloaded = await jpLiveUpdatePlugin.getBundles();
     var knownBundles = downloaded && Array.isArray(downloaded.bundleIds) ? downloaded.bundleIds : [];
-    if (knownBundles.indexOf(manifest.bundleId) < 0) {
+    if (knownBundles.indexOf(bundleId) < 0) {
       await jpLiveUpdatePlugin.downloadBundle({
         url: bundleAsset.browser_download_url,
-        bundleId: manifest.bundleId,
+        bundleId: bundleId,
         artifactType: "zip"
       });
     }
-    await jpLiveUpdatePlugin.setNextBundle({ bundleId: manifest.bundleId });
+    await jpLiveUpdatePlugin.setNextBundle({ bundleId: bundleId });
     if (!window.confirm("A JIO-PLAY update is ready. Apply it now? Your saved slips and login data remain on this device.")) {
       return "Update downloaded. It will be ready the next time you choose Update App.";
     }
