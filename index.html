@@ -1364,6 +1364,9 @@ button:focus-visible,.menu-btn:focus-visible,.home-dot-btn:focus-visible{outline
   <!-- TAB 3: DATA -->
   <div id="data" class="hide">
     <div class="row">
+      <select id="dDateFilter" aria-label="Select Hisab date"></select>
+    </div>
+    <div class="row">
       <select id="dsel"></select>
       <select id="dSessionFilter" style="flex:0 0 34%">
         <option value="*">All Sessions</option>
@@ -1389,6 +1392,10 @@ button:focus-visible,.menu-btn:focus-visible,.home-dot-btn:focus-visible{outline
   <!-- TAB 6: LOADING (ADMIN ONLY) -->
   <div id="loadingTab" class="hide admin-only">
     <table class="load-filter-table">
+      <tr>
+        <td class="load-filter-label">Hisab Date:</td>
+        <td><select id="lDateFilter" aria-label="Select loading date"></select></td>
+      </tr>
       <tr>
         <td class="load-filter-label">Select Game:</td>
         <td><select id="lGameSel"></select></td>
@@ -2511,10 +2518,20 @@ button:focus-visible,.menu-btn:focus-visible,.home-dot-btn:focus-visible{outline
     }).join("") : '<p style="color:var(--mut);text-align:center;padding:20px 0">No saved slips yet.</p>';
   }
 
+  function populateHisabDateFilter(id) {
+    var sel = $(id); if (!sel) return;
+    var previous = sel.value, currentKey = getHisabDayInfo(Date.now()).key;
+    var days = collectHisabDayKeys();
+    if (!days.some(function(d) { return d.key === currentKey; })) days.unshift({ key: currentKey, label: getHisabDayInfo(Date.now()).label });
+    sel.innerHTML = days.map(function(d) { return '<option value="' + esc(d.key) + '">' + esc(d.label) + (d.key === currentKey ? " · TODAY" : "") + "</option>"; }).join("");
+    sel.value = days.some(function(d) { return d.key === previous; }) ? previous : currentKey;
+  }
   function renderDataTab() {
     populateUserSelects();
+    populateHisabDateFilter("dDateFilter");
+    var dateKey = $("dDateFilter") ? $("dDateFilter").value : getHisabDayInfo(Date.now()).key;
     var uScope = isAdmin() && $("dUserFilter") ? $("dUserFilter").value : currentUser.id;
-    var scoped = getScopedSlips(uScope), names = [];
+    var scoped = getScopedSlips(uScope).filter(function(s) { return getHisabDayInfo(s.t || Date.now()).key === dateKey; }), names = [];
     scoped.forEach(function(s) { if (names.indexOf(s.head) < 0) names.push(s.head); });
     var sel = $("dsel"), prev = sel.value;
     sel.innerHTML = (names.length > 1 ? '<option value="*">ALL HEADINGS (GROUPED)</option>' : "") + names.map(function(n) { return "<option>" + esc(n) + "</option>"; }).join("");
@@ -2525,7 +2542,8 @@ button:focus-visible,.menu-btn:focus-visible,.home-dot-btn:focus-visible{outline
   function drawDataReport() {
     var target = $("dsel").value, sessFilter = $("dSessionFilter") ? $("dSessionFilter").value : "*";
     var uScope = isAdmin() && $("dUserFilter") ? $("dUserFilter").value : currentUser.id;
-    var scoped = getScopedSlips(uScope), out = $("dout"), vListEl = $("dSlipVerticalList");
+    var dateKey = $("dDateFilter") ? $("dDateFilter").value : getHisabDayInfo(Date.now()).key;
+    var scoped = getScopedSlips(uScope).filter(function(s) { return getHisabDayInfo(s.t || Date.now()).key === dateKey; }), out = $("dout"), vListEl = $("dSlipVerticalList");
     if (!target) {
       if (vListEl) vListEl.innerHTML = "";
       out.innerHTML = '<p style="color:var(--mut);text-align:center;padding:20px 0">No data yet.</p>';
@@ -2624,10 +2642,12 @@ button:focus-visible,.menu-btn:focus-visible,.home-dot-btn:focus-visible{outline
   function renderLoadingTab() {
     if (!isAdmin() || !$("loadingTab") || $("loadingTab").classList.contains("hide")) return;
     populateUserSelects();
+    populateHisabDateFilter("lDateFilter");
+    var dateKey = $("lDateFilter") ? $("lDateFilter").value : getHisabDayInfo(Date.now()).key;
     var gameSel = $("lGameSel").value || "*", sessSel = $("lSessionSel").value || "OPEN", uScope = $("lUserSel") ? $("lUserSel").value : "*";
     var singleMap = { "1": 0, "2": 0, "3": 0, "4": 0, "5": 0, "6": 0, "7": 0, "8": 0, "9": 0, "0": 0 };
     var doubleMap = new Map(), tripleMap = new Map(), jkMap = new Map(), sangamMap = new Map(), userMap = new Map();
-    getScopedSlips("*").forEach(function(s) {
+    getScopedSlips("*").filter(function(s) { return getHisabDayInfo(s.t || Date.now()).key === dateKey; }).forEach(function(s) {
       if (gameSel !== "*" && s.head !== gameSel) return;
       var sSess = s.session || "OPEN";
       if (sessSel !== "*" && sSess !== sessSel) return;
@@ -3310,6 +3330,7 @@ button:focus-visible,.menu-btn:focus-visible,.home-dot-btn:focus-visible{outline
   $("hsearch").oninput = renderHistory; $("hfilter").onchange = renderHistory;
   if ($("hUserFilter")) $("hUserFilter").onchange = renderHistory;
   $("hlist").onclick = function(e) { var c = e.target.closest("[data-v]"); if (c) showSlip(hist[+c.getAttribute("data-v")]); };
+  if ($("dDateFilter")) $("dDateFilter").onchange = function() { selectedDataSlipId = "*"; renderDataTab(); };
   $("dsel").onchange = function() { selectedDataSlipId = "*"; drawDataReport(); };
   if ($("dSessionFilter")) $("dSessionFilter").onchange = function() { selectedDataSlipId = "*"; drawDataReport(); };
   if ($("dUserFilter")) $("dUserFilter").onchange = function() { selectedDataSlipId = "*"; renderDataTab(); };
@@ -3319,14 +3340,25 @@ button:focus-visible,.menu-btn:focus-visible,.home-dot-btn:focus-visible{outline
   $("dcopy").onclick = function() { if ($("dtxt").value) copyTextReliable($("dtxt").value, this, "Copy Report"); };
   $("dcopyUser").onclick = function() { if ($("dtxt").value) copyTextReliable($("dtxt").value, this, "Copy Report"); };
   $("dreset").onclick = function() {
-    if (!isAdmin()) return; var target = $("dsel").value; if (!target) return;
-    confirmTap(this, "Delete Heading Data", "Tap again to delete", function() {
-      var removed = target === "*" ? hist.slice() : hist.filter(function(s) { return s.head === target; });
-      hist = target === "*" ? [] : hist.filter(function(s) { return s.head !== target; });
+    if (!isAdmin()) return;
+    var target = $("dsel").value, dateKey = $("dDateFilter") ? $("dDateFilter").value : getHisabDayInfo(Date.now()).key;
+    var uScope = $("dUserFilter") ? $("dUserFilter").value : "*";
+    if (!target || !dateKey) return;
+    var dateLabel = (collectHisabDayKeys().find(function(d) { return d.key === dateKey; }) || { label: dateKey }).label;
+    confirmTap(this, "Delete " + dateLabel + " Data", "Tap again to delete selected date", function() {
+      var removed = hist.filter(function(s) {
+        return getHisabDayInfo(s.t || Date.now()).key === dateKey &&
+          (uScope === "*" || (s.user || "admin").toLowerCase() === uScope.toLowerCase()) &&
+          (target === "*" || s.head === target);
+      });
+      if (!removed.length) return;
+      var removedIds = new Set(removed.map(function(s) { return ensureSlipId(s); }));
+      hist = hist.filter(function(s) { return !removedIds.has(ensureSlipId(s)); });
       sv("jio_play_hist_v24", hist); selectedDataSlipId = "*"; renderDesk(); renderDataTab();
       removed.forEach(function(s) { deleteSlipFromSupabase(s); });
     });
   };
+  if ($("lDateFilter")) $("lDateFilter").onchange = renderLoadingTab;
   $("lGameSel").onchange = renderLoadingTab; $("lSessionSel").onchange = renderLoadingTab;
   if ($("lUserSel")) $("lUserSel").onchange = renderLoadingTab;
   if ($("lNumSearch")) $("lNumSearch").oninput = renderLoadingTab; if ($("lSortSel")) $("lSortSel").onchange = renderLoadingTab;
