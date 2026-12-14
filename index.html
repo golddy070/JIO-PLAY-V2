@@ -1789,6 +1789,14 @@ button:focus-visible,.menu-btn:focus-visible,.home-dot-btn:focus-visible{outline
       ts: shifted.getTime()
     };
   }
+  // Result slides use LIVE RESULT's 2:00 AM market-day boundary; slip and hisab dates remain unchanged.
+  function getResultDayInfo(timestampMs) {
+    var shifted = new Date((Number(timestampMs) || Date.now()) - 7200000);
+    var y = shifted.getFullYear(), m = shifted.getMonth() + 1, day = shifted.getDate();
+    var pad2 = function(x) { return x < 10 ? "0" + x : String(x); };
+    var yy = String(y).slice(-2);
+    return { key: y + "-" + pad2(m) + "-" + pad2(day), weekday: WEEKDAYS[shifted.getDay()], label: WEEKDAYS[shifted.getDay()] + " " + pad2(day) + "/" + pad2(m) + "/" + yy, ts: shifted.getTime() };
+  }
   function isAdmin() { return currentUser && currentUser.role === "admin"; }
   // Expose only a role boolean to the native backup module; never expose credentials.
   window.JioPlayIsAdmin = isAdmin;
@@ -1859,7 +1867,7 @@ button:focus-visible,.menu-btn:focus-visible,.home-dot-btn:focus-visible{outline
   if (!adminAnnouncement || typeof adminAnnouncement !== "object") adminAnnouncement = { title:"", message:"", active:false, updatedAt:0 };
   var slideSpeed = Math.max(4, Math.min(5, Number(ld("jio_play_result_speed_v1", 5)) || 5));
   var headerLinkUrl = String(ld("jio_play_header_link_v1", "") || "");
-  var activeResultSlide = 0, editingResultSlide = -1, resultSlideDayKey = getHisabDayInfo(Date.now()).key;
+  var activeResultSlide = 0, editingResultSlide = -1, resultSlideDayKey = getResultDayInfo(Date.now()).key;
   // Keep expandable admin panels closed unless the admin explicitly opens them.
   var resultAdminPanelOpen = false, linkSettingsPanelOpen = false;
   var marketConfig = normalizeMarketConfig(ld("jio_play_market_v39", {}), heads);
@@ -2344,7 +2352,7 @@ button:focus-visible,.menu-btn:focus-visible,.home-dot-btn:focus-visible{outline
     else if(b.hasAttribute("data-slide-delete")){
       var removedSlide=resultSlides[idx];
       if(removedSlide && removedSlide.sourceHead){
-        var activeKey=getHisabDayInfo(Date.now()).key, resultDay=savedResults[activeKey]||{};
+        var activeKey=getResultDayInfo(Date.now()).key, resultDay=savedResults[activeKey]||{};
         Object.keys(resultDay).forEach(function(name){if(resultHeadingKey(name)===resultHeadingKey(removedSlide.sourceHead))delete resultDay[name];});
         savedResults[activeKey]=resultDay;
         sv("jio_play_results_v38",savedResults);
@@ -2849,12 +2857,12 @@ button:focus-visible,.menu-btn:focus-visible,.home-dot-btn:focus-visible{outline
     return 0;
   }
   function getActiveDayPublishedResult(hName) {
-    var dayKey = getHisabDayInfo(Date.now()).key;
+    var dayKey = getResultDayInfo(Date.now()).key;
     return (savedResults[dayKey] && savedResults[dayKey][hName]) || null;
   }
   function updatePublishedResultReadout() {
     if (!$("vHead") || !$("vPublishedResultText")) return;
-    var hName = $("vHead").value, dayInfo = getHisabDayInfo(Date.now());
+    var hName = $("vHead").value, dayInfo = getResultDayInfo(Date.now());
     if ($("vDayBadge")) $("vDayBadge").textContent = dayInfo.label;
     var pub = getActiveDayPublishedResult(hName);
     $("vPublishedResultText").textContent = pub ? pub.raw : "Not Published Yet";
@@ -2938,10 +2946,10 @@ button:focus-visible,.menu-btn:focus-visible,.home-dot-btn:focus-visible{outline
     $("resultSlideDots").innerHTML = visible.length > 1 ? visible.map(function(x,i){return '<button type="button" class="result-slide-dot '+(i===activeResultSlide?'active':'')+'" data-result-index="'+i+'" aria-label="Show slide '+(i+1)+'"></button>';}).join("") : "";
   }
   function expireResultSlidesForDay() {
-    var activeKey = getHisabDayInfo(Date.now()).key;
+    var activeKey = getResultDayInfo(Date.now()).key;
     resultSlides.forEach(function(item) {
       if (!item || !item.sourceHead || !String(item.main || "").trim()) return;
-      var itemDay = item.resultDayKey || (item.updatedAt ? getHisabDayInfo(item.updatedAt).key : "");
+      var itemDay = item.resultDayKey || (item.updatedAt ? getResultDayInfo(item.updatedAt).key : "");
       if (itemDay && itemDay !== activeKey) {
         item.main = "";
         item.sub = "";
@@ -2964,7 +2972,7 @@ button:focus-visible,.menu-btn:focus-visible,.home-dot-btn:focus-visible{outline
     sv("jio_play_result_slides_v1", resultSlides);
   }
   function mergeSavedResultsIntoSlides() {
-    var activeKey = getHisabDayInfo(Date.now()).key;
+    var activeKey = getResultDayInfo(Date.now()).key;
     var todayResults = savedResults[activeKey] || {};
     Object.keys(todayResults).forEach(function(headName) {
       var r = todayResults[headName], key = resultHeadingKey(headName);
@@ -2988,7 +2996,7 @@ button:focus-visible,.menu-btn:focus-visible,.home-dot-btn:focus-visible{outline
     sv("jio_play_result_slides_v1",resultSlides);
   }
   function checkResultSlideDayRollover() {
-    var nextKey = getHisabDayInfo(Date.now()).key;
+    var nextKey = getResultDayInfo(Date.now()).key;
     if (nextKey === resultSlideDayKey) return;
     resultSlideDayKey = nextKey;
     expireResultSlidesForDay();
@@ -3031,7 +3039,7 @@ button:focus-visible,.menu-btn:focus-visible,.home-dot-btn:focus-visible{outline
   function syncPublishedResultSlide(hName,resObj) {
     var key=resultHeadingKey(hName);
     var idx=resultSlides.findIndex(function(x){return resultHeadingKey(x.sourceHead || x.title)===key;});
-    var item={title:cleanResultHeading(hName),main:String(resObj.raw),sub:"",updatedAt:Date.now(),visible:idx>=0?resultSlides[idx].visible!==false:true,sourceHead:cleanResultHeading(hName),resultDayKey:getHisabDayInfo(Date.now()).key};
+    var item={title:cleanResultHeading(hName),main:String(resObj.raw),sub:"",updatedAt:Date.now(),visible:idx>=0?resultSlides[idx].visible!==false:true,sourceHead:cleanResultHeading(hName),resultDayKey:getResultDayInfo(Date.now()).key};
     if(idx>=0){resultSlides[idx]=Object.assign({},resultSlides[idx],item);for(var i=resultSlides.length-1;i>=0;i--){if(i!==idx && resultHeadingKey(resultSlides[i].sourceHead || resultSlides[i].title)===key)resultSlides.splice(i,1);}}
     else resultSlides.unshift(item);
     sv("jio_play_result_slides_v1",resultSlides);renderSlideAdminList();renderResultSlides();
@@ -3077,7 +3085,7 @@ button:focus-visible,.menu-btn:focus-visible,.home-dot-btn:focus-visible{outline
     var msgEl = fromLoading && $("lResultSaveMsg") ? $("lResultSaveMsg") : $("vSaveMsg");
     var resObj = parseResultString(inputEl ? inputEl.value : "");
     if (!hName || !resObj) { if (msgEl) msgEl.textContent = "Enter valid Half (157-3) or Full (157-32-480) result first."; return; }
-    var dayInfo = getHisabDayInfo(Date.now());
+    var dayInfo = getResultDayInfo(Date.now());
     if (!savedResults[dayInfo.key] || typeof savedResults[dayInfo.key] !== "object") savedResults[dayInfo.key] = {};
     savedResults[dayInfo.key][hName] = {
       raw: resObj.raw, isFull: resObj.isFull, openPaana: resObj.openPaana, openSingle: resObj.openSingle,
