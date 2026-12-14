@@ -2207,10 +2207,14 @@ button:focus-visible,.menu-btn:focus-visible,.home-dot-btn:focus-visible{outline
   function enterApp() {
     saveLoginSession(currentUser);
     if ($("sessionRestoreSplash")) $("sessionRestoreSplash").classList.add("hide");
-    $("loginGate").classList.add("hide"); $("app").classList.remove("hide");
+    $("loginGate").classList.add("hide");
+    // Keep the app off-screen until the first tab is fully selected. This
+    // prevents a flash of every page while the browser applies tab visibility.
+    $("app").classList.add("hide");
     applyRolePermissions(); fillHeads(); updateSessionUI(); renderDesk(); renderUserList(); renderMarketTab();
-    // Always start with New Slip and hide every other page after login.
-    switchTab(1);
+    // Prepare New Slip and hide every other page before revealing the app.
+    switchTab(1, true);
+    $("app").classList.remove("hide");
     try { window.dispatchEvent(new CustomEvent("jio-play-session-ready")); } catch (e) {}
     if (supabaseClient) pullStateFromSupabase(true);
   }
@@ -3278,9 +3282,10 @@ button:focus-visible,.menu-btn:focus-visible,.home-dot-btn:focus-visible{outline
     finally { isPrinting = false; $("btPrint").disabled = false; }
   }
 
-  function switchTab(n) {
+  function switchTab(n, keepAppHidden) {
     if ((n === 4 || n === 6 || n === 7 || n === 8) && !isAdmin()) n = 1;
-    closeDrawer(); $("slipwrap").classList.add("hide"); $("app").classList.remove("hide");
+    closeDrawer(); $("slipwrap").classList.add("hide");
+    if (!keepAppHidden) $("app").classList.remove("hide");
     window.scrollTo(0, 0);
     resetArm($("clr"), "Clear"); resetArm($("dreset"), "Delete Heading Data");
     var tabPanels = { 1: "desk", 2: "hist", 3: "data", 4: "sync", 5: "verifyTab", 6: "loadingTab", 7: "hisabTab", 8: "marketTab" };
