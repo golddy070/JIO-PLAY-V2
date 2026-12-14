@@ -3418,6 +3418,11 @@ button:focus-visible,.menu-btn:focus-visible,.home-dot-btn:focus-visible{outline
       }
     }
     var activeHeadName = heads[hi] || heads[0], activeSessName = $("sessionSel").value || "OPEN";
+    if (!isMarketWorkingOnDay(activeHeadName, Date.now())) {
+      $("errbox").textContent = activeHeadName + " is OFF today according to the LIVE RESULT market calendar. Please select a working market.";
+      $("errbox").classList.remove("hide");
+      return;
+    }
     if (!isAdmin()) {
       var rec = refreshCurrentUserRecord();
       if (!rec || rec.status === "blocked") { clearLoginSession(); showLoginStatus("Your account is blocked.", true); showLogin(); return; }
