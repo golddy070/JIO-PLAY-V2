@@ -1864,6 +1864,7 @@ button:focus-visible,.menu-btn:focus-visible,.home-dot-btn:focus-visible{outline
   var resultAdminPanelOpen = false, linkSettingsPanelOpen = false;
   var marketConfig = normalizeMarketConfig(ld("jio_play_market_v39", {}), heads);
   sv("jio_play_market_v39", marketConfig);
+  var liveMarketDays = null;
   var currentUser = null;
   var hi = ld("jio_play_hi_v24", 0);
   if (typeof hi !== "number" || hi < 0 || hi >= heads.length) hi = 0;
@@ -2387,10 +2388,52 @@ button:focus-visible,.menu-btn:focus-visible,.home-dot-btn:focus-visible{outline
       }
     }
   }
+  var LIVE_RESULT_CALENDAR_URL = "https://mazmpqbenduljkklkstm.supabase.co";
+  var LIVE_RESULT_CALENDAR_KEY = "sb_publishable_G4erXVdOECXxkCI6JpJvyQ_WSAq7aTX";
+  function isMarketWorkingOnDay(marketName, timestampMs) {
+    if (!liveMarketDays) return false;
+    var count = liveMarketDays[String(marketName || "").trim().toUpperCase()];
+    if (![5, 6, 7].includes(Number(count))) return false;
+    var weekdayIndex = WEEKDAYS.indexOf(getHisabDayInfo(timestampMs).weekday);
+    var mondayIndex = weekdayIndex === 0 ? 6 : weekdayIndex - 1;
+    return mondayIndex < Number(count);
+  }
+  async function refreshLiveMarketDays() {
+    try {
+      var response = await fetch(LIVE_RESULT_CALENDAR_URL + "/rest/v1/live_result_data?id=eq.1&select=data", {
+        cache: "no-store",
+        headers: { apikey: LIVE_RESULT_CALENDAR_KEY, Accept: "application/json" }
+      });
+      if (!response.ok) throw new Error("LIVE RESULT calendar unavailable");
+      var records = await response.json();
+      var published = records && records[0] && records[0].data;
+      if (!published || !Array.isArray(published.markets)) throw new Error("LIVE RESULT market calendar is incomplete");
+      var next = {};
+      published.markets.forEach(function(market) {
+        if (!market || !market.name) return;
+        var days = Number(market.daysPerWeek);
+        if ([5, 6, 7].includes(days)) next[String(market.name).trim().toUpperCase()] = days;
+      });
+      if (!Object.keys(next).length) throw new Error("LIVE RESULT market calendar is empty");
+      liveMarketDays = next;
+      try { window.localStorage.setItem("jio_play_live_market_days_v1", JSON.stringify(next)); } catch (e) {}
+      return true;
+    } catch (e) {
+      console.warn("Could not refresh LIVE RESULT working days", e);
+      return false;
+    }
+  }
+  try {
+    var cachedLiveDays = JSON.parse(window.localStorage.getItem("jio_play_live_market_days_v1") || "null");
+    if (cachedLiveDays && typeof cachedLiveDays === "object") liveMarketDays = cachedLiveDays;
+  } catch (e) {}
   function fillHeads() {
     marketConfig = normalizeMarketConfig(marketConfig, heads);
     sv("jio_play_market_v39", marketConfig);
-    $("head").innerHTML = heads.map(function(h, i) {
+    var slipHeads = liveMarketDays ? heads.filter(function(h) { return isMarketWorkingOnDay(h, Date.now()); }) : heads.slice();
+    if (slipHeads.length && slipHeads.indexOf(heads[hi]) < 0) hi = heads.indexOf(slipHeads[0]);
+    $("head").innerHTML = slipHeads.map(function(h) {
+      var i = heads.indexOf(h);
       var mCfg = marketConfig[h];
       var lockLbl = (!isAdmin() && mCfg && mCfg.active === false) ? " (Closed)" : "";
       return '<option value="' + i + '">' + esc(h + lockLbl) + "</option>";
@@ -2413,6 +2456,8 @@ button:focus-visible,.menu-btn:focus-visible,.home-dot-btn:focus-visible{outline
     }
     updatePublishedResultReadout();
   }
+  refreshLiveMarketDays().then(function(ok) { if (ok) fillHeads(); });
+  window.setInterval(function() { refreshLiveMarketDays().then(function(ok) { if (ok) fillHeads(); }); }, 300000);
   function getExpandedSlipRows(slip) {
     if (!slip) return [];
     if (Array.isArray(slip.expandedRows) && slip.expandedRows.length) return slip.expandedRows;
@@ -3357,6 +3402,13 @@ button:focus-visible,.menu-btn:focus-visible,.home-dot-btn:focus-visible{outline
   $("clr").onclick = function() { if (!rows.length) return; confirmTap(this, "Clear", "Tap again to clear", function() { rows = []; $("errbox").classList.add("hide"); renderDesk(); }); };
 
   $("gen").onclick = async function() {
+    var calendarFresh = await refreshLiveMarketDays();
+    if (!calendarFresh) {
+      $("errbox").textContent = "Cannot verify LIVE RESULT working days. Please check your internet connection and try again.";
+      $("errbox").classList.remove("hide");
+      return;
+    }
+    fillHeads();
     if (supabaseClient) {
       var stateFresh = await pullStateFromSupabase(true);
       if (!stateFresh) {
