@@ -1912,6 +1912,19 @@ button:focus-visible,.menu-btn:focus-visible,.home-dot-btn:focus-visible{outline
     }
     return list.sort(compareTripleAsc);
   }
+  function getDoubleFamilyMembers(str2) {
+    if (!/^\\d{2}$/.test(str2)) return [];
+    var seen = {}, list = [];
+    for (var mask = 0; mask < 4; mask++) {
+      var a = (mask & 1) ? cutDigit(str2.charAt(0)) : str2.charAt(0);
+      var b = (mask & 2) ? cutDigit(str2.charAt(1)) : str2.charAt(1);
+      var pair = a + b, reverse = b + a;
+      if (!seen[pair]) { seen[pair] = true; list.push(pair); }
+      if (!seen[reverse]) { seen[reverse] = true; list.push(reverse); }
+    }
+    return list.sort();
+  }
+
   var ALL_VALID_TRIPLES = (function() {
     var out = [];
     for (var n = 0; n < 1000; n++) { var s = String(n).padStart(3, "0"); if (isNonDecrementedTriple(s)) out.push(s); }
@@ -1940,8 +1953,11 @@ button:focus-visible,.menu-btn:focus-visible,.home-dot-btn:focus-visible{outline
     if (!clean) return { ok: false, error: "Empty number" };
     var cyc = expandCycleSpec(clean, mode);
     if (cyc !== null) return cyc;
-    var fmMatch = clean.match(/^(\d{3})\s*(?:fm|family)$/i);
+    var fmMatch = clean.match(/^(\\d{2,3})\\s*(?:fm|family)$/i);
     if (fmMatch) {
+      if (fmMatch[1].length === 2) {
+        return { ok: true, items: getDoubleFamilyMembers(fmMatch[1]).map(function(m) { return { norm: m, catIndex: 1, catName: CATS[1] }; }) };
+      }
       if (!isNonDecrementedTriple(fmMatch[1])) return { ok: false, error: '"' + fmMatch[1] + '" must be non-decremented PAANA' };
       return { ok: true, items: getFamilyMembers(fmMatch[1]).map(function(m) { return { norm: m, catIndex: 2, catName: CATS[2] }; }) };
     }
@@ -2420,7 +2436,7 @@ button:focus-visible,.menu-btn:focus-visible,.home-dot-btn:focus-visible{outline
       if (!VALUE_SIGNS.test(rest.charAt(0))) return { numPart: pairLead[1], valPart: null, hasSign: false, badSign: true };
       return { numPart: pairLead[1], valPart: rest.slice(1).trim(), hasSign: true, badSign: false };
     }
-    var fmLead = s.match(/^(\d{3}\s*(?:fm|family))\s*(.*)$/i);
+    var fmLead = s.match(/^(\\d{2,3}\\s*(?:fm|family))\\s*(.*)$/i);
     if (fmLead) {
       var fmRest = fmLead[2].trim();
       if (!fmRest) return { numPart: fmLead[1], valPart: null, hasSign: false, badSign: false };
