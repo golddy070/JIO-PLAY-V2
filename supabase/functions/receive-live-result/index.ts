@@ -69,8 +69,11 @@ Deno.serve(async (req: Request) => {
   const parsed = parseResult(body.result);
 
   if (!marketName || marketName.length > 80) return reply({ success: false, error: "A valid market name is required." }, 400);
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(resultDate) || Number.isNaN(Date.parse(resultDate + "T00:00:00Z"))) {
-    return reply({ success: false, error: "resultDate must use YYYY-MM-DD." }, 400);
+  const parsedDate = new Date(resultDate + "T00:00:00.000Z");
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(resultDate) ||
+      Number.isNaN(parsedDate.getTime()) ||
+      parsedDate.toISOString().slice(0, 10) !== resultDate) {
+    return reply({ success: false, error: "resultDate must be a real calendar date in YYYY-MM-DD format." }, 400);
   }
   if (!parsed) return reply({ success: false, error: "Invalid result. Use 157-3 for half or 157-32-480 for full." }, 400);
 
