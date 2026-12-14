@@ -3283,10 +3283,11 @@ button:focus-visible,.menu-btn:focus-visible,.home-dot-btn:focus-visible{outline
     closeDrawer(); $("slipwrap").classList.add("hide"); $("app").classList.remove("hide");
     window.scrollTo(0, 0);
     resetArm($("clr"), "Clear"); resetArm($("dreset"), "Delete Heading Data");
-    $("desk").classList.toggle("hide", n !== 1); $("hist").classList.toggle("hide", n !== 2);
-    $("data").classList.toggle("hide", n !== 3); $("sync").classList.toggle("hide", n !== 4);
-    $("verifyTab").classList.toggle("hide", n !== 5); $("loadingTab").classList.toggle("hide", n !== 6);
-    $("hisabTab").classList.toggle("hide", n !== 7); if ($("marketTab")) $("marketTab").classList.toggle("hide", n !== 8);
+    var tabPanels = { 1: "desk", 2: "hist", 3: "data", 4: "sync", 5: "verifyTab", 6: "loadingTab", 7: "hisabTab", 8: "marketTab" };
+    ["desk", "hist", "data", "sync", "verifyTab", "loadingTab", "hisabTab", "marketTab"].forEach(function(id) {
+      var panel = $(id); if (panel) panel.classList.add("hide");
+    });
+    var activePanel = $(tabPanels[n]); if (activePanel) activePanel.classList.remove("hide");
     $("t1").className = n === 1 ? "nav-item on" : "nav-item"; $("t2").className = n === 2 ? "nav-item on" : "nav-item";
     $("t3").className = n === 3 ? "nav-item on" : "nav-item";
     if ($("t6")) $("t6").className = n === 6 ? "nav-item on admin-only" : "nav-item admin-only";
