@@ -96,44 +96,28 @@ Deno.serve(async (req: Request) => {
   const meta = (cloudData.meta && typeof cloudData.meta === "object"
     ? cloudData.meta
     : cloudData) as Record<string, unknown>;
-
   const heads = Array.isArray(meta.heads) ? meta.heads.map((x) => String(x).trim()) : [];
   const matchedMarket = heads.find((name) => name.toUpperCase() === marketName.toUpperCase());
   if (!matchedMarket) {
     return reply({ success: false, error: "Market is not configured in JIO PLAY.", market: marketName }, 404);
   }
 
-  const existingResults = meta.savedResults && typeof meta.savedResults === "object"
-    ? meta.savedResults as Record<string, Record<string, unknown>>
-    : {};
-  const dayResults = existingResults[resultDate] && typeof existingResults[resultDate] === "object"
-    ? existingResults[resultDate]
-    : {};
-
-  const savedResults = {
-    ...existingResults,
-    [resultDate]: {
-      ...dayResults,
-      [matchedMarket]: {
-        ...parsed,
-        updatedAt: Date.now(),
-        source: "LIVE RESULT",
-      },
-    },
+  // A database-side JSONB update prevents this bridge from overwriting concurrent
+  // JIO PLAY changes to slips, users, settings, or other market results.
+  const resultRecord = {
+    ...parsed,
+    updatedAt: Date.now(),
+    source: "LIVE RESULT",
   };
+  const { data: saved, error: writeError } = await admin.rpc("receive_live_result_atomic", {
+    p_result_date: resultDate,
+    p_market_name: matchedMarket,
+    p_result: resultRecord,
+    p_updated_at_ms: resultRecord.updatedAt,
+  });
 
-  const nextMeta = { ...meta, savedResults, updatedAt: Date.now() };
-  const nextCloudData = cloudData.meta
-    ? { ...cloudData, meta: nextMeta }
-    : nextMeta;
-
-  const { error: writeError } = await admin
-    .from("jio_play_state")
-    .update({ data: nextCloudData, updated_at: new Date().toISOString() })
-    .eq("id", "main");
-
-  if (writeError) {
-    console.error("receive-live-result write failed", writeError);
+  if (writeError || saved !== true) {
+    console.error("receive-live-result atomic save failed", writeError || "No JIO PLAY state row updated");
     return reply({ success: false, error: "Could not save the result in JIO PLAY." }, 503);
   }
 
