@@ -2122,6 +2122,21 @@ button:focus-visible,.menu-btn:focus-visible,.home-dot-btn:focus-visible{outline
         if (cloudSlips.length) { cloudSlips.sort(function(x,y) { return (y.t || 0) - (x.t || 0); }); hist = cloudSlips; sv("jio_play_hist_v24", hist); }
       }
       if (currentUser && !isAdmin()) {
+        var slipHistoryResult = await supabaseClient.functions.invoke("get-user-slips", { body: {} });
+        if (slipHistoryResult.error || !slipHistoryResult.data || !slipHistoryResult.data.success || !Array.isArray(slipHistoryResult.data.slips)) {
+          throw new Error((slipHistoryResult.data && slipHistoryResult.data.error) || (slipHistoryResult.error && slipHistoryResult.error.message) || "Could not load your cloud slip history.");
+        }
+        var ownId = String(currentUser.id || "").trim().toLowerCase();
+        var mergedByKey = {};
+        hist.filter(function(s) { return String(s.user || "").trim().toLowerCase() === ownId; }).forEach(function(s) {
+          var key = ensureSlipKey(s); if (key) mergedByKey[key] = s;
+        });
+        slipHistoryResult.data.slips.forEach(function(s) {
+          if (!s || typeof s !== "object" || String(s.user || "").trim().toLowerCase() !== ownId) return;
+          var key = ensureSlipKey(s); if (key) mergedByKey[key] = s;
+        });
+        hist = Object.keys(mergedByKey).map(function(key) { return mergedByKey[key]; }).sort(function(a,b) { return Number(b.t || 0) - Number(a.t || 0); });
+        sv("jio_play_hist_v24", hist);
         var fresh = refreshCurrentUserRecord();
         if (!fresh || fresh.status === "blocked") { clearLoginSession(); showLoginStatus("Your account is blocked by Admin.", true); showLogin(); return; }
         currentUser = fresh;
