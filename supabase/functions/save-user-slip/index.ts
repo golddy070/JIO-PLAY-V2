@@ -22,7 +22,7 @@ Deno.serve(async (req: Request) => {
   const adminEmail = (Deno.env.get("JIO_ADMIN_EMAIL") || "golddy070@gmail.com").toLowerCase();
   if (!supabaseUrl || !serviceRoleKey) return reply({ success: false, error: "Server authentication is not configured." }, 500);
 
-  const token = (req.headers.get("Authorization") || "").replace(/^Bearer\\s+/i, "");
+  const token = (req.headers.get("Authorization") || "").replace(/^Bearer\s+/i, "");
   if (!token) return reply({ success: false, error: "Login required." }, 401);
 
   const db = createClient(supabaseUrl, serviceRoleKey, {
@@ -90,8 +90,8 @@ Deno.serve(async (req: Request) => {
   }
   // Server time minus JIO PLAY's 1-hour cutoff, converted from UTC to IST.
   // Do not trust a client-supplied timestamp to bypass an off-day restriction.
-  const jioHisabDate = new Date(Date.now() + 4.5 * 60 * 60 * 1000);
-  const weekday = jioHisabDate.getUTCDay(); // Sunday=0 ... Saturday=6
+  const jioHisabDate = new Date(Date.now() - 60 * 60 * 1000);
+  const weekday = jioHisabDate.getUTCDay(); // JIO PLAY assigns slips to the prior date until 1:00 AM IST.
   const mondayIndex = weekday === 0 ? 6 : weekday - 1;
   if (mondayIndex >= daysPerWeek) {
     return reply({ success: false, error: marketName + " is OFF on this day. Slip was not saved." }, 400);
