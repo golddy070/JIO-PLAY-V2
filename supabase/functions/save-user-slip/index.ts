@@ -90,8 +90,8 @@ Deno.serve(async (req: Request) => {
   }
   // Server time minus JIO PLAY's 1-hour cutoff, converted from UTC to IST.
   // Do not trust a client-supplied timestamp to bypass an off-day restriction.
-  const jioHisabDate = new Date(Date.now() - 60 * 60 * 1000);
-  const weekday = jioHisabDate.getUTCDay(); // JIO PLAY assigns slips to the prior date until 1:00 AM IST.
+  const jioHisabDate = new Date(Date.now() + 4.5 * 60 * 60 * 1000);
+  const weekday = jioHisabDate.getUTCDay(); // UTC + 4:30 is IST with JIO PLAY's 1:00 AM cutoff applied.
   const mondayIndex = weekday === 0 ? 6 : weekday - 1;
   if (mondayIndex >= daysPerWeek) {
     return reply({ success: false, error: marketName + " is OFF on this day. Slip was not saved." }, 400);
