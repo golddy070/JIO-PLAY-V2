@@ -1172,6 +1172,98 @@ button:focus-visible,.menu-btn:focus-visible,.home-dot-btn:focus-visible{outline
 }
 </style>
 
+
+<style id="jio-play-live-result-theme">
+/* LIVE RESULT visual palette — CSS only; JIO PLAY logic and layout remain untouched. */
+:root{
+ color-scheme:light!important;
+ --bg:#ffffff!important;--bg-mesh:linear-gradient(180deg,#ffffff 0%,#fffaf5 100%)!important;
+ --fg:#111827!important;--mut:#5c6678!important;--bd:#e4e8f0!important;
+ --bd-strong:#d7c8df!important;--card:#ffffff!important;--card-solid:#ffffff!important;
+ --surface-2:#fff5fa!important;--ok:#16845b!important;--err:#d9485f!important;
+ --err-soft:#fff0f2!important;--warn-bg:#fff7e8!important;--warn-bd:#f2d48a!important;
+ --shadow-sm:0 4px 14px rgba(20,39,75,.06)!important;
+ --shadow-md:0 10px 30px rgba(20,39,75,.09)!important;
+}
+html,body{background:#fff!important;color:#111827!important}
+body{background:linear-gradient(180deg,#fff 0%,#fffaf5 100%)!important;color:#111827!important}
+.site-shell{background:#fff!important;border:1px solid #eadde8!important;box-shadow:0 10px 30px rgba(20,39,75,.08)!important}
+header{background:linear-gradient(110deg,#fff0f8 0%,#f3f0ff 55%,#fff3e3 100%)!important;border:1px solid #e7cde0!important;box-shadow:0 6px 18px rgba(70,35,75,.08)!important}
+.brand-jio{background:linear-gradient(100deg,#2459d3 8%,#8a42d7 55%,#ff0099 100%)!important;-webkit-background-clip:text!important;background-clip:text!important}
+.brand-play{background:linear-gradient(100deg,#8a42d7 0%,#ff0099 65%,#ffad32 100%)!important;-webkit-background-clip:text!important;background-clip:text!important}
+.menu-btn,.home-dot-btn{background:linear-gradient(135deg,#14243a,#2459d3)!important;color:#fff!important;border:1px solid #354d70!important}
+.menu-btn span{background:linear-gradient(90deg,#fff,#ffb7df)!important}
+.session-bar{background:#fff5fa!important;border-color:#ead6e5!important;color:#17253b!important}
+.user-badge,.stat-head b,.line,.hisab-line-item{color:#17253b!important}
+.role-chip{background:#eaf2ff!important;color:#2459d3!important;border-color:#cbdaf8!important}
+.drawer{background:#fff!important;border-color:#e4d4e3!important;box-shadow:0 18px 48px rgba(20,39,75,.18)!important}
+.drawer-top{background:linear-gradient(110deg,#fff0f8,#f0edff)!important;border-color:#e8cfe2!important}
+.drawer-close,.logout-mini{background:#fff0f2!important;color:#bd4055!important;border-color:#f1cbd2!important}
+.nav-item{background:#fff5fa!important;color:#24364e!important;border-color:#eadde8!important}
+.nav-item.on{background:linear-gradient(110deg,#14243a,#2459d3 58%,#8a42d7)!important;color:#fff!important;border-color:#7650b7!important;box-shadow:0 5px 14px rgba(82,48,130,.16)!important}
+.head-box,.input-box,.breakdown-card,.stat-group,.chart-card,.bt-box{background:#fff!important;border-color:#e4dce8!important;box-shadow:0 4px 14px rgba(20,39,75,.05)!important}
+select,input,button,textarea{color:#17253b!important;background:#fff!important;border-color:#d9dce8!important}
+input::placeholder,textarea::placeholder{color:#8791a2!important}
+select:focus,input:focus,textarea:focus{border-color:#ff0099!important;box-shadow:0 0 0 3px rgba(255,0,153,.10)!important}
+button.btn-primary,button.btn-add-entry,button.btn-bt,button.btn-copy,button.btn-gen{
+ background:linear-gradient(110deg,#14243a 0%,#2459d3 55%,#8a42d7 100%)!important;
+ color:#fff!important;border:1px solid #7650b7!important;box-shadow:0 5px 13px rgba(75,54,130,.15)!important
+}
+button.btn-gen{background:linear-gradient(110deg,#ff0099,#8a42d7)!important;border-color:#e34ba9!important}
+button.btn-new-head,button.btn-share{background:#fff0f8!important;color:#a40067!important;border:1px solid #f0c5df!important}
+button.btn-clear,button.btn-print{background:#f2f4f8!important;color:#34445b!important;border:1px solid #dce2eb!important}
+button.danger{background:#fff0f2!important;color:#bd4055!important;border-color:#f0c8d0!important}
+.paused-banner,.note-box{background:#fff7e8!important;color:#805b16!important;border-color:#f0d99f!important}
+#inp{background:#fffafd!important;color:#17253b!important;border-color:#e4dce8!important}
+#errbox{background:#fff0f2!important;color:#c13d54!important;border-color:#f0c6ce!important}
+#list,.h,.user-row,.mult-box,.hisab-slip-pre,.hisab-line-item,.verify-card,.load-num-tile{background:#fffafd!important;color:#263b55!important;border-color:#e5dce8!important}
+.tag{background:#fce8f4!important;color:#a40067!important}
+.slip-v-item{background:#fff5fa!important;color:#31445d!important;border-color:#eadde8!important}
+.slip-v-item.active,.mode-chip-btn.active{background:linear-gradient(110deg,#2459d3,#8a42d7)!important;color:#fff!important}
+.b-item{background:#fff5fa!important;color:#43556c!important}
+.b-item span:last-child,.stat-head span,.stat-vals{color:#2459d3!important}
+.tot,.grand-box{background:linear-gradient(110deg,#14243a,#2459d3 58%,#8a42d7)!important;color:#fff!important}
+.h{border-left-color:#ff0099!important}
+.chart-rs,.load-num-rs{color:#a46d12!important}
+.chart-bar{background:#c7d0df!important}
+.chart-bar.hot{background:linear-gradient(180deg,#ffad32,#ff0099)!important}
+.chart-bar.mid{background:linear-gradient(180deg,#2459d3,#8a42d7)!important}
+.gold-pill-banner{background:linear-gradient(110deg,#fff0df,#ffe0ef)!important;color:#783d64!important;border:1px solid #f0c6df!important}
+.verify-card.passed{border-color:#9bd9b9!important;background:#f0faf5!important}
+.user-row{background:#fffafd!important;border-color:#e7dce8!important;color:#344962!important}
+.mult-box{background:#fff7fb!important;border-color:#ead6e5!important}
+.hisab-slip-pre{background:#fffafd!important;color:#263b55!important;border-color:#e4dce8!important}
+.plus-val{color:#16845b!important}.minus-val{color:#cc5364!important}
+#slip{background:#fff!important;color:#111827!important;border-color:#8a42d7!important}
+#slip hr{border-top-color:#cbd5e1!important}
+table th{background:#fff0f8!important;color:#263b55!important}
+table td{color:#263b55!important;border-color:#e4e8f0!important}
+tr:nth-child(even) td{background:#fffafd!important}
+a{color:#2459d3!important}
+.bulletin-shell,.result-slides-card{background:linear-gradient(135deg,#fff5fa,#f5f3ff)!important;border-color:#e8cfe2!important;box-shadow:0 6px 18px rgba(70,35,75,.07)!important}
+.bulletin-track span,.result-head-copy strong,.result-admin-title,.slide-admin-name{color:#17253b!important}
+.bulletin-badge.live{background:#eaf8f1!important;color:#16845b!important;border-color:#bce8d1!important}
+.bulletin-badge.ad{background:#fff4df!important;color:#94620d!important;border-color:#f0d99f!important}
+.result-mark{background:#eaf2ff!important;border-color:#cbdaf8!important;color:#2459d3!important}
+.result-eyebrow{color:#8a42d7!important;text-shadow:none!important}
+.result-main-stat{color:#2459d3!important;text-shadow:none!important}
+.result-updated-pill{background:#fff0f8!important;color:#a40067!important;border-color:#f0c5df!important;box-shadow:none!important}
+.result-next-separator{color:#7146dc!important}
+.result-submetric,.result-empty,.result-slide-footer>span{color:#5c6678!important}
+.result-admin-panel,.slide-admin-item{background:#fffafd!important;border-color:#e5d6e5!important}
+.result-admin-title,.slide-admin-name{color:#17253b!important}
+.result-admin-form input,.result-admin-form select{background:#fff!important;color:#17253b!important}
+#manualRefreshBtn,.header-action-btn{background:linear-gradient(110deg,#14243a,#2459d3 60%,#8a42d7)!important;color:#fff!important;border-color:#7650b7!important}
+.history-date-panel{background:linear-gradient(120deg,#14243a,#2459d3 65%,#8a42d7)!important;border-color:#7650b7!important}
+.history-slip-card{background:linear-gradient(145deg,#fff,#fff5fa)!important;border-color:#e6d9e8!important;border-left-color:#ff0099!important;color:#19324c!important}
+.history-slip-id{background:#fce8f4!important;color:#a40067!important}
+.history-session{background:#eef2fa!important;color:#536a80!important}
+.history-slip-total{color:#14243a!important}
+.history-slip-meta{color:#6b7f93!important}
+.history-user,.history-open-hint{color:#a40067!important}
+.history-empty{background:#fffafd!important;border-color:#e4cfe0!important;color:#526b83!important}
+</style>
+
 </head>
 <body>
 <div id="sessionRestoreSplash" class="site-shell" style="max-width:540px;margin:12px auto;text-align:center;min-height:180px;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px">
