@@ -778,6 +778,150 @@ img, svg, canvas, video, iframe {
   }
 }
 
+
+/* LIVE RESULT matched theme — visual-only overrides */
+:root {
+  --bg: #FFD59A;
+  --bg-mesh: linear-gradient(135deg, #FFD59A 0%, #FFE0B2 100%);
+  --fg: #4A0E17;
+  --mut: #5D101D;
+  --bd: #D81B60;
+  --bd-strong: #E91E63;
+  --card: #FFE8C8;
+  --card-solid: #FFE8C8;
+  --surface-2: #FFF0DC;
+  --ok: #2E7D32;
+  --err: #B71C1C;
+  --err-soft: #FCE4EC;
+  --warn-bg: #FFF0DC;
+  --warn-bd: #D81B60;
+  --shadow-sm: 0 4px 14px rgba(93, 16, 29, .12);
+  --shadow-md: 0 12px 30px rgba(93, 16, 29, .16);
+}
+body {
+  background: linear-gradient(135deg, #FFD59A 0%, #FFE0B2 100%) !important;
+  color: #4A0E17 !important;
+}
+.site-shell {
+  background: #FFE8C8 !important;
+  border-color: #D81B60 !important;
+  box-shadow: 0 10px 28px rgba(93,16,29,.16) !important;
+}
+header {
+  background: linear-gradient(135deg, #AD1457 0%, #880E4F 100%) !important;
+  border-color: #D81B60 !important;
+}
+.brand-jio, .brand-play {
+  background: none !important;
+  -webkit-text-fill-color: #FFFFFF !important;
+  color: #FFFFFF !important;
+}
+.brand-ribbon { opacity: .95; }
+.menu-btn, .home-dot-btn {
+  background: #0A194E !important;
+  border-color: #102A6B !important;
+  color: #FFCA28 !important;
+}
+.menu-btn span { background: #FFCA28 !important; }
+.session-bar, .drawer, .drawer-top, .market-heading-card,
+.head-box, .input-box, .breakdown-card, .stat-group, .chart-card, .bt-box,
+.user-drawer, .user-row, .mult-box, .verify-card, .h,
+.nav-item, .slip-v-item, .b-item, .load-num-tile, #list {
+  background: #FFF0DC !important;
+  color: #4A0E17 !important;
+  border-color: #D81B60 !important;
+}
+.drawer-top {
+  background: linear-gradient(135deg, #AD1457, #880E4F) !important;
+  color: #FFFFFF !important;
+}
+.nav-item { color: #4A0E17 !important; }
+.nav-item.on, .slip-v-item.active {
+  background: linear-gradient(135deg, #9C144C, #AD1457) !important;
+  color: #FFFFFF !important;
+  border-color: #D81B60 !important;
+}
+select, input, textarea, #inp {
+  background: #FFF0DC !important;
+  color: #4A0E17 !important;
+  border-color: #D81B60 !important;
+  caret-color: #D81B60;
+}
+select option { background: #FFF0DC; color: #4A0E17; }
+select:focus, input:focus, textarea:focus {
+  border-color: #AD1457 !important;
+  box-shadow: 0 0 0 2px rgba(216,27,96,.14);
+}
+button.btn-primary, button.btn-add-entry, button.btn-gen,
+button.btn-bt, button.btn-copy, button.btn-share, button.btn-pdf,
+button.btn-print, button.btn-new-head, button.btn-clear,
+button.danger, .tot, .grand-box {
+  background: linear-gradient(135deg, #0A194E 0%, #102A6B 100%) !important;
+  color: #FFFFFF !important;
+  border: 1.5px solid #D81B60 !important;
+}
+button.btn-new-head { color: #FFCA28 !important; }
+button.danger { background: linear-gradient(135deg, #880E4F, #AD1457) !important; }
+.nav-pill, .tag, .role-chip {
+  background: #9C144C !important;
+  color: #FFFFFF !important;
+  border-color: #AD1457 !important;
+}
+.role-chip.admin, .status-chip.paused {
+  background: #AD1457 !important;
+  color: #FFFFFF !important;
+  border-color: #D81B60 !important;
+}
+.status-chip.active {
+  background: #2E7D32 !important;
+  color: #FFFFFF !important;
+  border-color: #388E3C !important;
+}
+.status-chip.blocked, .logout-mini {
+  background: #880E4F !important;
+  color: #FFFFFF !important;
+  border-color: #D81B60 !important;
+}
+.user-badge, .role-chip, .status-chip, .logout-mini { color: #4A0E17; }
+.status-chip.active, .status-chip.blocked, .logout-mini { color: #FFFFFF !important; }
+h1, h2, h3, h4, .section-title, .main-title, .stat-head b {
+  color: #D81B60 !important;
+}
+h5, h6, label, .load-filter-label, .limit-field label,
+.session-hint, .h small, .slip-v-meta, .user-drawer-status {
+  color: #5D101D !important;
+}
+p, li, td, th, small, .line, .line .main, .stat-vals,
+.nav-item, .b-item, .load-num-key, .user-row, .user-drawer,
+.market-heading-panel {
+  color: #4A0E17;
+}
+.result, .result-number, .result-value, .stat-head span,
+.b-item span:last-child, .chart-rs, .load-num-rs {
+  color: #0D47A1 !important;
+}
+.chart-rs, .load-num-rs { color: #0D47A1 !important; }
+.gold-pill-banner {
+  background: linear-gradient(135deg, #FFD59A, #FFE0B2) !important;
+  color: #000000 !important;
+  border: 1.5px solid #D81B60 !important;
+}
+.h { border-left-color: #D81B60 !important; }
+.stat-head { border-bottom-color: #C2185B !important; }
+.line { border-bottom-color: rgba(194,24,91,.28) !important; }
+.drawer-backdrop { background: rgba(74,14,23,.55) !important; }
+.paused-banner {
+  background: #FFF0DC !important;
+  color: #5D101D !important;
+  border-color: #D81B60 !important;
+}
+#errbox {
+  background: #FCE4EC !important;
+  color: #880E4F !important;
+  border-color: #D81B60 !important;
+}
+button:disabled { opacity: .62; }
+
 </style>
 
 <style id="jio-play-v2-design">
