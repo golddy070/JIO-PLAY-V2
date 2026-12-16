@@ -4801,8 +4801,16 @@ window.JioNativeBluetooth = {
       try {
         negotiatedMtu = await BleClient.getMtu(printerDeviceId);
         nativePrintDiagnostic.negotiatedMtu = negotiatedMtu;
+        // Increase BLE payload only when the negotiated MTU safely supports it.
+        // Keep the proven 75-byte fallback on printers/phones with a small MTU.
+        var mtuValue = Number(negotiatedMtu);
+        if (Number.isFinite(mtuValue) && mtuValue > 78) {
+          chunkSize = Math.min(120, mtuValue - 3);
+        }
+        nativePrintDiagnostic.chunkSize = chunkSize;
       } catch (mtuError) {
         nativePrintDiagnostic.negotiatedMtu = "Unavailable: " + (mtuError && mtuError.message ? mtuError.message : String(mtuError));
+        nativePrintDiagnostic.chunkSize = chunkSize;
       }
       for (var i = 0; i < bytes.length; i += chunkSize) {
         currentChunk = Math.floor(i / chunkSize) + 1;
@@ -4812,10 +4820,10 @@ window.JioNativeBluetooth = {
         var view = new DataView(part.buffer, part.byteOffset, part.byteLength);
         if (printerUsesNoResponse) {
           await BleClient.writeWithoutResponse(printerDeviceId, printerServiceId, printerCharacteristicId, view);
-          await new Promise(function(resolve) { setTimeout(resolve, 12); });
+          await new Promise(function(resolve) { setTimeout(resolve, 6); });
         } else {
           await BleClient.write(printerDeviceId, printerServiceId, printerCharacteristicId, view);
-          await new Promise(function(resolve) { setTimeout(resolve, 12); });
+          await new Promise(function(resolve) { setTimeout(resolve, 6); });
         }
         chunksSent++;
         nativePrintDiagnostic.chunksSent = chunksSent;
