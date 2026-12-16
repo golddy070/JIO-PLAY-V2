@@ -3691,7 +3691,7 @@ hr,.line,.stat-head{border-color:#E61919!important}
   function formatSlipText(s) {
     var sid = ensureSlipId(s), sums = s.partTotals || computeFiveTotals(s.rows);
     var parts = CATS.map(function(name, idx) { return sums[idx] ? name + ": " + sums[idx] : ""; }).filter(Boolean).join("\n");
-    return "JIO PLAY\nSLIP COPY\n" + stamp(s.t) + "\nSlip #" + sid + " · " + s.head + (s.session ? " (" + s.session + ")" : "") + "\n--------------------\n" + s.rows.map(function(r) { return (r.slipLabel || r.n) + " = " + rowDisplayAmount(r); }).join("\n") + "\n--------------------\n" + (parts ? parts + "\n--------------------\n" : "") + "TOTAL: " + s.total + "\n\nWarning: " + WARN;
+    return "JIO PLAY\nSLIP COPY\n" + stamp(s.t) + "\nSlip #" + sid + " · " + s.head + (s.session ? " (" + s.session + ")" : "") + "\n--------------------\n" + s.rows.map(function(r) { return (r.slipLabel || r.n) + " = " + rowDisplayAmount(r); }).join("\n") + "\n--------------------\n" + (parts ? parts + "\n--------------------\n" : "") + "TOTAL: " + s.total + "\n\nWarning: Please check the slip carefully. Complaints after confirmation will not be accepted.\n" + WARN;
   }
 
   var btDevice = null, btChar = null, isPrinting = false;
