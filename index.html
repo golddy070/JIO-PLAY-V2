@@ -5,6 +5,10 @@
 <title>JIO-PLAY</title>
 <meta name="application-name" content="JIO-PLAY">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="jp-cache-control" content="no-cache">
+<meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+<meta http-equiv="Pragma" content="no-cache">
+<meta http-equiv="Expires" content="0">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@500;600;700;800;900&family=Plus+Jakarta+Sans:wght@500;600;700;800&family=JetBrains+Mono:wght@500;700;800&family=Noto+Sans+Devanagari:wght@400;600;700;800&display=swap" rel="stylesheet">
@@ -2761,8 +2765,18 @@ hr,.line,.stat-head{border-color:#E61919!important}
       ) {
         throw new Error("The Android update engine could not start. Please check your connection and try again. Your saved slips and login data are safe.");
       } else {
-        if (msg) msg.textContent = "This is the web version. Refreshing the website...";
-        window.location.reload();
+        if (msg) msg.textContent = "Checking the latest JIO-PLAY website version...";
+        var latestWebSha = await jpGetLatestWebCommit();
+        var knownWebSha = "";
+        try { knownWebSha = localStorage.getItem(jpWebUpdateKey) || ""; } catch (e) {}
+        if (latestWebSha === knownWebSha) {
+          if (msg) msg.textContent = "JIO-PLAY website is already up to date.";
+        } else {
+          try { localStorage.setItem(jpWebUpdateKey, latestWebSha); } catch (e) {}
+          if (msg) msg.textContent = "New website version found. Refreshing with cache bypass...";
+          jpOpenLatestWebBuild(latestWebSha);
+          return;
+        }
       }
     } catch (e) {
       if (msg) msg.textContent = "Update not applied: " + (e && e.message ? e.message : "Please try again.");
@@ -4567,6 +4581,58 @@ async function jpPrepareLatestUpdate() {
   await jpLiveUpdatePlugin.setNextBundle({ bundleId: latest.bundleId });
   return { staged: true, bundleId: latest.bundleId };
 }
+
+// Browser build updater: GitHub Pages does not provide the native APK OTA engine.
+var jpWebUpdateKey = "jio_play_web_seen_commit_v1";
+var jpWebUpdateCheckBusy = false;
+async function jpGetLatestWebCommit() {
+  var response = await fetch("https://api.github.com/repos/golddy070/JIO-PLAY-V2/commits/main", {
+    headers: { "Accept": "application/vnd.github+json" },
+    cache: "no-store"
+  });
+  if (!response.ok) throw new Error("GitHub version check failed (HTTP " + response.status + ").");
+  var data = await response.json();
+  if (!data || !data.sha) throw new Error("GitHub did not return the latest website version.");
+  return String(data.sha);
+}
+function jpOpenLatestWebBuild(sha) {
+  var url = new URL(window.location.href);
+  url.searchParams.set("jp_refresh", String(sha || Date.now()).slice(0, 16));
+  url.searchParams.set("jp_ts", String(Date.now()));
+  window.location.replace(url.toString());
+}
+async function jpCheckWebBuildInBackground() {
+  if (jpWebUpdateCheckBusy || document.visibilityState !== "visible") return;
+  jpWebUpdateCheckBusy = true;
+  try {
+    var latestSha = await jpGetLatestWebCommit();
+    var seenSha = "";
+    try { seenSha = localStorage.getItem(jpWebUpdateKey) || ""; } catch (e) {}
+    if (!seenSha) {
+      try { localStorage.setItem(jpWebUpdateKey, latestSha); } catch (e) {}
+      return;
+    }
+    if (latestSha !== seenSha) {
+      var dismissed = "";
+      try { dismissed = sessionStorage.getItem("jio_play_web_dismissed_commit_v1") || ""; } catch (e) {}
+      if (dismissed === latestSha) return;
+      if (window.confirm("A new JIO-PLAY website update is available. Refresh now? Your saved slips and login data are kept on this device.")) {
+        jpOpenLatestWebBuild(latestSha);
+      } else {
+        try { sessionStorage.setItem("jio_play_web_dismissed_commit_v1", latestSha); } catch (e) {}
+      }
+    }
+  } catch (e) {
+    console.warn("JIO-PLAY browser update check failed", e);
+  } finally {
+    jpWebUpdateCheckBusy = false;
+  }
+}
+setTimeout(jpCheckWebBuildInBackground, 12000);
+setInterval(jpCheckWebBuildInBackground, 3 * 60 * 1000);
+document.addEventListener("visibilitychange", function() {
+  if (document.visibilityState === "visible") jpCheckWebBuildInBackground();
+});
 
 window.JioLiveUpdate = {
   checkAndApply: async function() {
