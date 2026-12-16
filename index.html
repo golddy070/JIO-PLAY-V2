@@ -2440,7 +2440,9 @@ hr,.line,.stat-head{border-color:#E61919!important}
     try { var r = await supabaseClient.from("jio_play_slips").delete().eq("cloud_key", slip.cloudKey); if (r.error) throw r.error; }
     catch (e) { console.warn("Supabase slip delete failed", e); }
   }
-  async function pullStateFromSupabase(silent) {
+  async function pullStateFromSupabase(silent, options) {
+    options = options || {};
+    var skipSlipHistory = options.skipSlipHistory === true;
     if (!supabaseClient) { updateCloudBadge("Supabase unavailable", false); throw new Error("Supabase client could not load. Refresh and try again."); }
     try {
       var data;
@@ -2481,43 +2483,52 @@ hr,.line,.stat-head{border-color:#E61919!important}
         if (meta.marketConfig && typeof meta.marketConfig === "object") { marketConfig = normalizeMarketConfig(meta.marketConfig, heads); sv("jio_play_market_v39", marketConfig); }
         fillHeads();
       }
-      if (isAdmin()) {
-        var lr = await supabaseClient.from("jio_play_slips").select("cloud_key,data").order("created_at", { ascending: false });
-        if (lr.error) throw lr.error;
-        var cloudSlips = (lr.data || []).map(function(row) {
-          var slip = row.data;
-          if (slip && typeof slip === "object") { slip.cloudKey = slip.cloudKey || row.cloud_key; ensureSlipId(slip); return slip; }
-          return null;
-        }).filter(Boolean);
-        if (cloudSlips.length) { cloudSlips.sort(function(x,y) { return (y.t || 0) - (x.t || 0); }); hist = cloudSlips; sv("jio_play_hist_v24", hist); }
-      }
-      if (currentUser && !isAdmin()) {
-        var slipHistoryResult = await supabaseClient.functions.invoke("get-user-slips", { body: {} });
-        if (slipHistoryResult.error || !slipHistoryResult.data || !slipHistoryResult.data.success || !Array.isArray(slipHistoryResult.data.slips)) {
-          throw new Error((slipHistoryResult.data && slipHistoryResult.data.error) || (slipHistoryResult.error && slipHistoryResult.error.message) || "Could not load your cloud slip history.");
+      if (!skipSlipHistory) {
+        try {
+        if (isAdmin()) {
+          var lr = await supabaseClient.from("jio_play_slips").select("cloud_key,data").order("created_at", { ascending: false });
+          if (lr.error) throw lr.error;
+          var cloudSlips = (lr.data || []).map(function(row) {
+            var slip = row.data;
+            if (slip && typeof slip === "object") { slip.cloudKey = slip.cloudKey || row.cloud_key; ensureSlipId(slip); return slip; }
+            return null;
+          }).filter(Boolean);
+          if (cloudSlips.length) { cloudSlips.sort(function(x,y) { return (y.t || 0) - (x.t || 0); }); hist = cloudSlips; sv("jio_play_hist_v24", hist); }
         }
-        var ownId = String(currentUser.id || "").trim().toLowerCase();
-        var mergedByKey = {};
-        hist.filter(function(s) { return String(s.user || "").trim().toLowerCase() === ownId; }).forEach(function(s) {
-          var key = ensureSlipKey(s); if (key) mergedByKey[key] = s;
-        });
-        slipHistoryResult.data.slips.forEach(function(s) {
-          if (!s || typeof s !== "object" || String(s.user || "").trim().toLowerCase() !== ownId) return;
-          var key = ensureSlipKey(s); if (key) mergedByKey[key] = s;
-        });
-        hist = Object.keys(mergedByKey).map(function(key) { return mergedByKey[key]; }).sort(function(a,b) { return Number(b.t || 0) - Number(a.t || 0); });
-        sv("jio_play_hist_v24", hist);
-        var fresh = refreshCurrentUserRecord();
-        if (!fresh || fresh.status === "blocked") { clearLoginSession(); showLoginStatus("Your account is blocked by Admin.", true); showLogin(); return; }
-        currentUser = fresh;
-        // Retry any locally stored slips for this user so entries created while
-        // cloud permissions were failing are safely recovered after this fix.
-        var pendingOwnSlips = hist.filter(function(s) {
-          return String(s.user || "").trim().toLowerCase() === String(currentUser.id || "").trim().toLowerCase();
-        });
-        for (var pendingIndex = 0; pendingIndex < pendingOwnSlips.length; pendingIndex++) {
-          try { await pushSlipToSupabase(pendingOwnSlips[pendingIndex]); }
-          catch (pendingSaveError) { console.warn("Pending user slip sync failed", pendingSaveError); }
+        if (currentUser && !isAdmin()) {
+          var slipHistoryResult = await supabaseClient.functions.invoke("get-user-slips", { body: {} });
+          if (slipHistoryResult.error || !slipHistoryResult.data || !slipHistoryResult.data.success || !Array.isArray(slipHistoryResult.data.slips)) {
+            throw new Error((slipHistoryResult.data && slipHistoryResult.data.error) || (slipHistoryResult.error && slipHistoryResult.error.message) || "Could not load your cloud slip history.");
+          }
+          var ownId = String(currentUser.id || "").trim().toLowerCase();
+          var mergedByKey = {};
+          hist.filter(function(s) { return String(s.user || "").trim().toLowerCase() === ownId; }).forEach(function(s) {
+            var key = ensureSlipKey(s); if (key) mergedByKey[key] = s;
+          });
+          slipHistoryResult.data.slips.forEach(function(s) {
+            if (!s || typeof s !== "object" || String(s.user || "").trim().toLowerCase() !== ownId) return;
+            var key = ensureSlipKey(s); if (key) mergedByKey[key] = s;
+          });
+          hist = Object.keys(mergedByKey).map(function(key) { return mergedByKey[key]; }).sort(function(a,b) { return Number(b.t || 0) - Number(a.t || 0); });
+          sv("jio_play_hist_v24", hist);
+          var fresh = refreshCurrentUserRecord();
+          if (!fresh || fresh.status === "blocked") { clearLoginSession(); showLoginStatus("Your account is blocked by Admin.", true); showLogin(); return; }
+          currentUser = fresh;
+          // Retry any locally stored slips for this user so entries created while
+          // cloud permissions were failing are safely recovered after this fix.
+          var pendingOwnSlips = hist.filter(function(s) {
+            return String(s.user || "").trim().toLowerCase() === String(currentUser.id || "").trim().toLowerCase();
+          });
+          for (var pendingIndex = 0; pendingIndex < pendingOwnSlips.length; pendingIndex++) {
+            try { await pushSlipToSupabase(pendingOwnSlips[pendingIndex]); }
+            catch (pendingSaveError) { console.warn("Pending user slip sync failed", pendingSaveError); }
+          }
+        }
+  
+        } catch (historyError) {
+          // Slip history is independent of market/session settings. A history
+          // read or recovery failure must not block a new slip from being made.
+          console.warn("Slip history refresh failed; generation can continue", historyError);
         }
       }
       applyRolePermissions(); updateSessionUI(); renderDesk(); renderHistory(); renderDataTab(); renderLoadingTab(); renderHisabTab(); renderMarketTab();
@@ -3800,21 +3811,24 @@ hr,.line,.stat-head{border-color:#E61919!important}
   $("clr").onclick = function() { if (!rows.length) return; confirmTap(this, "Clear", "Tap again to clear", function() { rows = []; $("errbox").classList.add("hide"); renderDesk(); }); };
 
   $("gen").onclick = async function() {
-    var calendarFresh = await refreshLiveMarketDays();
+    // Refresh independent preflight sources together. Do not download slip
+    // history here: history size/RLS must never block market validation.
+    var preflight = await Promise.all([
+      refreshLiveMarketDays(),
+      supabaseClient ? pullStateFromSupabase(true, { skipSlipHistory: true }) : Promise.resolve(true)
+    ]);
+    var calendarFresh = preflight[0], stateFresh = preflight[1];
     if (!calendarFresh) {
       $("errbox").textContent = "Cannot verify LIVE RESULT working days. Please check your internet connection and try again.";
       $("errbox").classList.remove("hide");
       return;
     }
-    fillHeads();
-    if (supabaseClient) {
-      var stateFresh = await pullStateFromSupabase(true);
-      if (!stateFresh) {
-        $("errbox").textContent = "Cannot verify current market closing times. Please check your internet connection and try again.";
-        $("errbox").classList.remove("hide");
-        return;
-      }
+    if (!stateFresh) {
+      $("errbox").textContent = "Cannot refresh market settings. Please check your connection and try again. Your existing slips are unchanged.";
+      $("errbox").classList.remove("hide");
+      return;
     }
+    fillHeads();
     var activeHeadName = heads[hi] || heads[0], activeSessName = $("sessionSel").value || "OPEN";
     if (!isMarketWorkingOnDay(activeHeadName, Date.now())) {
       $("errbox").textContent = activeHeadName + " is OFF today according to the LIVE RESULT market calendar. Please select a working market.";
