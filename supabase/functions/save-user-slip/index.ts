@@ -51,61 +51,44 @@ Deno.serve(async (req: Request) => {
   if (!slip || typeof slip !== "object" || Array.isArray(slip)) return reply({ success: false, error: "Slip data is missing." }, 400);
   if (JSON.stringify(slip).length > 200000) return reply({ success: false, error: "Slip data is too large." }, 413);
 
-  // User slip submissions must follow the LIVE RESULT working-day calendar.
-  // Admin history imports remain available and do not rewrite old records.
+  // Regular-user slip validation uses the market calendar already saved in JIO PLAY.
+  // LIVE RESULT is synchronized by Admin; slip generation never calls LIVE RESULT.
   if (!isAdmin) {
-  // Preserve JIO PLAY's existing 1:00 AM Hisab cutoff and evaluate in IST.
-  const marketName = String(slip.head || "").trim().toUpperCase();
-  const slipTimestamp = Number(slip.t);
-  if (!marketName || !Number.isFinite(slipTimestamp) || slipTimestamp <= 0) {
-    return reply({ success: false, error: "Slip market or date is invalid." }, 400);
-  }
-  let liveMarkets: Array<Record<string, unknown>>;
-  try {
-    const calendarResponse = await fetch(
-      "https://mazmpqbenduljkklkstm.supabase.co/rest/v1/live_result_data?id=eq.1&select=data",
-      {
-        headers: {
-          apikey: "sb_publishable_G4erXVdOECXxkCI6JpJvyQ_WSAq7aTX",
-          Accept: "application/json",
-        },
-        signal: AbortSignal.timeout(10000),
-      },
-    );
-    if (!calendarResponse.ok) throw new Error("LIVE RESULT calendar request failed");
-    const calendarRows = await calendarResponse.json();
-    const published = Array.isArray(calendarRows) ? calendarRows[0]?.data : null;
-    if (!Array.isArray(published?.markets)) throw new Error("LIVE RESULT calendar is incomplete");
-    liveMarkets = published.markets as Array<Record<string, unknown>>;
-  } catch (calendarError) {
-    console.error("LIVE RESULT working-day validation failed", calendarError);
-    return reply({ success: false, error: "Could not verify LIVE RESULT working days. Please try again." }, 503);
-  }
-  const liveMarket = liveMarkets.find(
-    (market) => String(market?.name || "").trim().toUpperCase() === marketName,
-  );
-  const daysPerWeek = Number(liveMarket?.daysPerWeek);
-  if (!liveMarket || ![5, 6, 7].includes(daysPerWeek)) {
-    return reply({ success: false, error: "This market is not available in the LIVE RESULT calendar." }, 400);
-  }
-  // Server time minus JIO PLAY's 1-hour cutoff, converted from UTC to IST.
-  // Do not trust a client-supplied timestamp to bypass an off-day restriction.
-  const jioHisabDate = new Date(Date.now() + 4.5 * 60 * 60 * 1000);
-  const weekday = jioHisabDate.getUTCDay(); // UTC + 4:30 is IST with JIO PLAY's 1:00 AM cutoff applied.
-  const mondayIndex = weekday === 0 ? 6 : weekday - 1;
-  if (mondayIndex >= daysPerWeek) {
-    return reply({ success: false, error: marketName + " is OFF on this day. Slip was not saved." }, 400);
-  }
-  }
+    const marketName = String(slip.head || "").trim().toUpperCase();
+    const slipTimestamp = Number(slip.t);
+    if (!marketName || !Number.isFinite(slipTimestamp) || slipTimestamp <= 0) {
+      return reply({ success: false, error: "Slip market or date is invalid." }, 400);
+    }
 
-  if (!isAdmin) {
-    const { data: stateRow, error: stateError } = await db.from("jio_play_state").select("data").eq("id", "main").maybeSingle();
+    const { data: stateRow, error: stateError } = await db
+      .from("jio_play_state")
+      .select("data")
+      .eq("id", "main")
+      .maybeSingle();
     if (stateError) {
       console.error("save-user-slip profile lookup failed", stateError);
       return reply({ success: false, error: "Could not verify your JIO PLAY account." }, 503);
     }
+
     const cloud = stateRow?.data;
     const meta = cloud && (cloud.meta || cloud);
+    const marketWorkingDays = meta?.marketWorkingDays;
+    if (!marketWorkingDays || typeof marketWorkingDays !== "object" || Array.isArray(marketWorkingDays)) {
+      return reply({ success: false, error: "JIO PLAY market calendar has not been synchronized by Admin yet." }, 503);
+    }
+    const daysPerWeek = Number(marketWorkingDays[marketName]);
+    if (![5, 6, 7].includes(daysPerWeek)) {
+      return reply({ success: false, error: "This market is not available in the saved JIO PLAY calendar." }, 400);
+    }
+
+    // Preserve JIO PLAY's existing 1:00 AM Hisab cutoff and evaluate in IST.
+    const jioHisabDate = new Date(Date.now() + 4.5 * 60 * 60 * 1000);
+    const weekday = jioHisabDate.getUTCDay();
+    const mondayIndex = weekday === 0 ? 6 : weekday - 1;
+    if (mondayIndex >= daysPerWeek) {
+      return reply({ success: false, error: marketName + " is OFF on this day. Slip was not saved." }, 400);
+    }
+
     const profiles = Array.isArray(meta?.users) ? meta.users : [];
     const profile = profiles.find((u: Record<string, unknown>) => String(u.id || "").trim().toLowerCase() === username);
     const trustedStatus = String(authUser.app_metadata?.jio_status || "active").toLowerCase();
