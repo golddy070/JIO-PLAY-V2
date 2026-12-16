@@ -4702,6 +4702,26 @@ async function connectNativePrinter() {
     var bleModule = await import("https://esm.sh/@capacitor-community/bluetooth-le@6.0.1");
     BleClient = bleModule.BleClient;
   }
+  // Android BLE discovery can return an empty device list when Location Services
+  // are disabled. Check system state before opening the device picker.
+  if (window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()) {
+    try {
+      var locationEnabled = await BleClient.isLocationEnabled();
+      if (!locationEnabled) {
+        try { await BleClient.openLocationSettings(); } catch (openLocationError) {}
+        throw new Error("Phone Location is OFF. Turn Location ON in Android settings, return to JIO PLAY, and tap Bluetooth Print again.");
+      }
+    } catch (locationCheckError) {
+      if (locationCheckError && locationCheckError.message && locationCheckError.message.indexOf("Phone Location is OFF") === 0) throw locationCheckError;
+      console.warn("Could not check Android Location state:", locationCheckError);
+    }
+    try {
+      var bluetoothEnabled = await BleClient.isEnabled();
+      if (!bluetoothEnabled) await BleClient.requestEnable();
+    } catch (bluetoothStateError) {
+      throw new Error("Could not enable Bluetooth. Turn Bluetooth ON in Android settings and try again. " + (bluetoothStateError && bluetoothStateError.message ? bluetoothStateError.message : ""));
+    }
+  }
   await BleClient.initialize();
   if (!printerDeviceId) {
     try { printerDeviceId = localStorage.getItem(printerStorageKey); } catch (e) {}
