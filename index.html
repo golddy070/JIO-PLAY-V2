@@ -2113,7 +2113,9 @@ hr,.line,.stat-head{border-color:#E61919!important}
       pass: "",
       role: String(u.role || "user").toLowerCase() === "admin" ? "admin" : "user",
       status: st,
-      multipliers: normalizeMultipliers(u.multipliers)
+      multipliers: normalizeMultipliers(u.multipliers),
+      commissionEnabled: String(u.role || "user").toLowerCase() !== "admin" && u.commissionEnabled === true,
+      commissionPercent: (isFinite(Number(u.commissionPercent)) && Number(u.commissionPercent) >= 0 && Number(u.commissionPercent) <= 100) ? round2(u.commissionPercent) : 0
     };
   }
   function normalizeMarketConfig(cfg, headList) {
@@ -2413,7 +2415,7 @@ hr,.line,.stat-head{border-color:#E61919!important}
   async function pushMetaToSupabase() {
     if (!supabaseClient) { updateCloudBadge("Supabase unavailable", false); return; }
     try {
-      var safeUsers = users.map(function(u) { return { id: u.id, role: u.role, status: u.status, multipliers: u.multipliers }; });
+      var safeUsers = users.map(function(u) { return { id: u.id, role: u.role, status: u.status, multipliers: u.multipliers, commissionEnabled: u.role !== "admin" && u.commissionEnabled === true, commissionPercent: u.role !== "admin" && u.commissionEnabled === true ? round2(u.commissionPercent) : 0 }; });
       var payload = { heads: heads, users: safeUsers, savedResults: savedResults, marketConfig: marketConfig, marketWorkingDays: isValidMarketDaysMap(liveMarketDays) ? liveMarketDays : {}, resultSlides: resultSlides, adminAnnouncement: adminAnnouncement, slideSpeed: slideSpeed, headerLinkUrl: headerLinkUrl, slipCounter: slipCounter, updatedAt: Date.now() };
       var r = await supabaseClient.from("jio_play_state").upsert({ id: "main", data: { meta: payload }, updated_at: new Date().toISOString() }, { onConflict: "id" });
       if (r.error) throw r.error;
@@ -3586,7 +3588,7 @@ hr,.line,.stat-head{border-color:#E61919!important}
     }
     var daySlips = hist.filter(function(s) { return getHisabDayInfo(s.t || Date.now()).key === activeDayObj.key; });
     var userStats = new Map();
-    function ensureUserStat(uid) { if (!userStats.has(uid)) userStats.set(uid, { uid: uid, play: 0, payout: 0, netAdmin: 0 }); return userStats.get(uid); }
+    function ensureUserStat(uid) { if (!userStats.has(uid)) userStats.set(uid, { uid: uid, play: 0, payout: 0, commission: 0, netAdmin: 0 }); return userStats.get(uid); }
     users.forEach(function(u) { if (u.role !== "admin") ensureUserStat(u.id); });
     daySlips.forEach(function(s) {
       var uid = s.user || "admin", stObj = ensureUserStat(uid), gRes = dayResults[s.head] || null, uMults = getUserMultipliers(uid), sSess = s.session || "OPEN";
@@ -3597,7 +3599,7 @@ hr,.line,.stat-head{border-color:#E61919!important}
         if (cls.ok && gRes) stObj.payout = round2(stObj.payout + computeEntryPayout(cls.norm, cls.catIndex, r.session || sSess, amt, gRes, uMults));
       });
     });
-    var rowsArr = Array.from(userStats.values()).map(function(uStat) { uStat.netAdmin = round2(uStat.play - uStat.payout); return uStat; });
+    var rowsArr = Array.from(userStats.values()).map(function(uStat) { var profile = users.find(function(u) { return String(u.id || "").toLowerCase() === String(uStat.uid || "").toLowerCase(); }); var assigned = profile && profile.role !== "admin" && profile.commissionEnabled === true; var rate = assigned ? Math.max(0, Math.min(100, Number(profile.commissionPercent) || 0)) : 0; uStat.commission = assigned ? round2(uStat.play * rate / 100) : 0; uStat.commissionPercent = rate; uStat.netAdmin = round2(uStat.play - uStat.payout - uStat.commission); return uStat; });
     var signedSum = 0, slipLines = ["(" + activeDayObj.label + ")"];
     rowsArr.forEach(function(uStat) {
       signedSum = round2(signedSum + uStat.netAdmin);
@@ -3610,7 +3612,7 @@ hr,.line,.stat-head{border-color:#E61919!important}
     if ($("hisabUserBreakdown")) {
       $("hisabUserBreakdown").innerHTML = rowsArr.length ? rowsArr.map(function(uStat) {
         var isPos = uStat.netAdmin >= 0;
-        return '<div class="hisab-line-item"><div><b>' + esc(uStat.uid) + '</b><br><small style="color:var(--mut)">Play: ' + uStat.play + " · Payout: " + uStat.payout + '</small></div><span class="' + (isPos ? "plus-val" : "minus-val") + '">' + esc(Math.abs(uStat.netAdmin) + (isPos ? "+" : "-")) + "</span></div>";
+        return '<div class="hisab-line-item"><div><b>' + esc(uStat.uid) + '</b><br><small style="color:var(--mut)">Collection: ' + uStat.play + " · Payout: " + uStat.payout + (uStat.commission > 0 ? " · Commission (" + uStat.commissionPercent + "%): " + uStat.commission : "") + '</small></div><span class="' + (isPos ? "plus-val" : "minus-val") + '">' + esc(Math.abs(uStat.netAdmin) + (isPos ? "+" : "-")) + "</span></div>";
       }).join("") : '<div class="bt-status">No entries for this Hisab day.</div>';
     }
   }
@@ -3665,10 +3667,10 @@ hr,.line,.stat-head{border-color:#E61919!important}
     var codeMap = getUserCodeMap(users);
     $("userCountBadge").textContent = String(users.length);
     $("userListBox").innerHTML = users.map(function(u) {
-      var normU=normalizeUserObj(u),m=normU.multipliers,isAdm=normU.role==="admin";
+      var normU=normalizeUserObj(u),m=normU.multipliers,isAdm=normU.role==="admin",commissionOn=normU.commissionEnabled===true,commissionPct=normU.commissionPercent;
       var statusHtml=isAdm?'<span class="status-chip active">ACTIVE (BOSS)</span>':
         '<select class="u-status-sel" data-uid="'+esc(normU.id)+'" aria-label="Status for '+esc(normU.id)+'"><option value="active"'+(normU.status==="active"?" selected":"")+'>Active</option><option value="paused"'+(normU.status==="paused"?" selected":"")+'>Paused (No Slips)</option><option value="blocked"'+(normU.status==="blocked"?" selected":"")+'>Blocked (No Login)</option></select>';
-      return '<details class="user-drawer" data-user-id="' + esc(normU.id) + '"' + (openUserIds.indexOf(normU.id) >= 0 ? " open" : "") + '><summary><span class="user-drawer-name">'+esc(normU.id)+'</span><span class="tag">ID: '+esc(codeMap[normU.id]||"")+'</span><span class="user-drawer-status">'+(isAdm?"ADMIN":esc(normU.status.toUpperCase()))+'</span></summary><div class="user-drawer-body"><div class="user-row-top"><b>'+esc(normU.id)+'</b><div class="user-controls-row">'+statusHtml+(isAdm?"":'<button type="button" class="logout-mini" data-deluser="'+esc(normU.id)+'">Remove</button>')+'</div></div><div class="mult-box"><div style="font-family:Outfit,sans-serif;font-size:11.5px;font-weight:800;color:#c4b5fd;margin-bottom:6px">Payout Multipliers</div><div class="limit-grid" style="margin:4px 0"><div class="limit-field"><label>Single (×)</label><input type="number" step="any" min="0" class="m-inp" data-muid="'+esc(normU.id)+'" data-mkey="single" value="'+m.single+'"></div><div class="limit-field"><label>Jodi (×)</label><input type="number" step="any" min="0" class="m-inp" data-muid="'+esc(normU.id)+'" data-mkey="jodi" value="'+m.jodi+'"></div><div class="limit-field"><label>SP Simple 3D (×)</label><input type="number" step="any" min="0" class="m-inp" data-muid="'+esc(normU.id)+'" data-mkey="sp" value="'+m.sp+'"></div><div class="limit-field"><label>DP Double 3D (×)</label><input type="number" step="any" min="0" class="m-inp" data-muid="'+esc(normU.id)+'" data-mkey="dp" value="'+m.dp+'"></div><div class="limit-field"><label>TP Triple 3D (×)</label><input type="number" step="any" min="0" class="m-inp" data-muid="'+esc(normU.id)+'" data-mkey="tp" value="'+m.tp+'"></div><div class="limit-field"><label>JK (×)</label><input type="number" step="any" min="0" class="m-inp" data-muid="'+esc(normU.id)+'" data-mkey="jk" value="'+m.jk+'"></div><div class="limit-field" style="grid-column:1/-1"><label>SANGAM (×)</label><input type="number" step="any" min="0" class="m-inp" data-muid="'+esc(normU.id)+'" data-mkey="sangam" value="'+m.sangam+'"></div></div><div class="row" style="margin:6px 0 0"><button type="button" class="btn-primary save-mult-btn" data-saveuid="'+esc(normU.id)+'" style="padding:8px 10px;font-size:11.5px">Save Multipliers</button></div></div></div></details>';
+      return '<details class="user-drawer" data-user-id="' + esc(normU.id) + '"' + (openUserIds.indexOf(normU.id) >= 0 ? " open" : "") + '><summary><span class="user-drawer-name">'+esc(normU.id)+'</span><span class="tag">ID: '+esc(codeMap[normU.id]||"")+'</span><span class="user-drawer-status">'+(isAdm?"ADMIN":esc(normU.status.toUpperCase()))+'</span></summary><div class="user-drawer-body"><div class="user-row-top"><b>'+esc(normU.id)+'</b><div class="user-controls-row">'+statusHtml+(isAdm?"":'<button type="button" class="logout-mini" data-deluser="'+esc(normU.id)+'">Remove</button>')+'</div></div><div class="mult-box"><div style="font-family:Outfit,sans-serif;font-size:11.5px;font-weight:800;color:#c4b5fd;margin-bottom:6px">Payout Multipliers</div><div class="limit-grid" style="margin:4px 0"><div class="limit-field"><label>Single (×)</label><input type="number" step="any" min="0" class="m-inp" data-muid="'+esc(normU.id)+'" data-mkey="single" value="'+m.single+'"></div><div class="limit-field"><label>Jodi (×)</label><input type="number" step="any" min="0" class="m-inp" data-muid="'+esc(normU.id)+'" data-mkey="jodi" value="'+m.jodi+'"></div><div class="limit-field"><label>SP Simple 3D (×)</label><input type="number" step="any" min="0" class="m-inp" data-muid="'+esc(normU.id)+'" data-mkey="sp" value="'+m.sp+'"></div><div class="limit-field"><label>DP Double 3D (×)</label><input type="number" step="any" min="0" class="m-inp" data-muid="'+esc(normU.id)+'" data-mkey="dp" value="'+m.dp+'"></div><div class="limit-field"><label>TP Triple 3D (×)</label><input type="number" step="any" min="0" class="m-inp" data-muid="'+esc(normU.id)+'" data-mkey="tp" value="'+m.tp+'"></div><div class="limit-field"><label>JK (×)</label><input type="number" step="any" min="0" class="m-inp" data-muid="'+esc(normU.id)+'" data-mkey="jk" value="'+m.jk+'"></div><div class="limit-field" style="grid-column:1/-1"><label>SANGAM (×)</label><input type="number" step="any" min="0" class="m-inp" data-muid="'+esc(normU.id)+'" data-mkey="sangam" value="'+m.sangam+'"></div></div><div class="row" style="margin:6px 0 0"><button type="button" class="btn-primary save-mult-btn" data-saveuid="'+esc(normU.id)+'" style="padding:8px 10px;font-size:11.5px">Save Multipliers</button></div></div>'+(isAdm?"":'<div class="mult-box" style="border-style:solid;border-color:rgba(52,211,153,.45)"><div style="font-family:Outfit,sans-serif;font-size:12px;font-weight:800;color:#34d399;margin-bottom:7px">Commission Assignment (Separate from Multiplier)</div><label style="display:flex;align-items:center;gap:8px;font-size:12px;margin:5px 0 8px"><input type="checkbox" class="commission-enabled-inp" data-cuid="'+esc(normU.id)+'" '+(commissionOn?"checked":"")+' style="width:auto;min-width:18px"> Enable commission for this user</label><div class="limit-field"><label>Commission on daily collection (%)</label><input type="number" step="0.01" min="0" max="100" class="commission-percent-inp" data-cuid="'+esc(normU.id)+'" value="'+commissionPct+'" placeholder="0"></div><div class="row" style="margin:7px 0 0"><button type="button" class="btn-primary save-commission-btn" data-savecommission="'+esc(normU.id)+'" style="padding:8px 10px;font-size:11.5px">Save Commission</button></div><small style="display:block;color:var(--mut);margin-top:5px">Only enabled users receive this deduction. Disabled users remain at 0%.</small></div>')+'</div></details>';
     }).join("");
     // Do not interrupt an admin who is editing a multiplier or user status during polling.
     if (activeUserField) {
@@ -4016,6 +4018,30 @@ hr,.line,.stat-head{border-color:#E61919!important}
     if (!isAdmin()) return;
     var delId = e.target.getAttribute("data-deluser");
     if (delId) { users = users.filter(function(u) { return u.id !== delId || u.role === "admin"; }); sv("jio_play_users_v24", users); renderUserList(); populateUserSelects(); pushMetaToSupabase(); return; }
+    var commissionBtn = e.target.closest(".save-commission-btn");
+    if (commissionBtn) {
+      var cUid = commissionBtn.getAttribute("data-savecommission");
+      var cEnabledInput = $("userListBox").querySelector('.commission-enabled-inp[data-cuid="' + cUid + '"]');
+      var cPercentInput = $("userListBox").querySelector('.commission-percent-inp[data-cuid="' + cUid + '"]');
+      var cPercent = Number(cPercentInput && cPercentInput.value);
+      if (!isFinite(cPercent) || cPercent < 0 || cPercent > 100 || (cEnabledInput && cEnabledInput.checked && cPercent <= 0)) {
+        if ($("userMgmtMsg")) $("userMgmtMsg").textContent = "Enter a commission percentage greater than 0 and up to 100. Disable commission to assign none.";
+        return;
+      }
+      users = users.map(function(u) {
+        if (u.id === cUid && u.role !== "admin") {
+          var copy = normalizeUserObj(u);
+          copy.commissionEnabled = !!(cEnabledInput && cEnabledInput.checked);
+          copy.commissionPercent = copy.commissionEnabled ? round2(cPercent) : 0;
+          return copy;
+        }
+        return u;
+      });
+      sv("jio_play_users_v24", users);
+      if ($("userMgmtMsg")) $("userMgmtMsg").textContent = 'Saved commission for "' + cUid + '" ✓';
+      renderUserList(); renderHisabTab(); pushMetaToSupabase();
+      return;
+    }
     var saveBtn = e.target.closest(".save-mult-btn");
     if (saveBtn) {
       var mUid = saveBtn.getAttribute("data-saveuid"), inputs = $("userListBox").querySelectorAll('.m-inp[data-muid="' + mUid + '"]'), nextM = {};
