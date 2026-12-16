@@ -2710,9 +2710,14 @@ hr,.line,.stat-head{border-color:#E61919!important}
       if (window.JioLiveUpdate && typeof window.JioLiveUpdate.checkAndApply === "function") {
         var updateMessage = await window.JioLiveUpdate.checkAndApply();
         if (msg && updateMessage) msg.textContent = updateMessage;
-      } else if (window.location.protocol === "capacitor:") {
-        throw new Error("Live update engine is not installed. Install the latest JIO-PLAY APK once to enable future web updates.");
+      } else if (
+        window.location.protocol === "capacitor:" ||
+        (window.Capacitor && typeof window.Capacitor.isNativePlatform === "function" && window.Capacitor.isNativePlatform()) ||
+        (window.Capacitor && typeof window.Capacitor.getPlatform === "function" && ["android", "ios"].indexOf(window.Capacitor.getPlatform()) >= 0)
+      ) {
+        throw new Error("The Android update engine could not start. Please check your connection and try again. Your saved slips and login data are safe.");
       } else {
+        if (msg) msg.textContent = "This is the web version. Refreshing the website...";
         window.location.reload();
       }
     } catch (e) {
@@ -4338,14 +4343,46 @@ if (window.JioPlayIsLoggedIn && window.JioPlayIsLoggedIn()) jpEnsureStartupBacku
 var jpLiveUpdatePlugin = null;
 var jpLiveUpdateReady = false, jpIsNativePlatform = false;
 var jpLiveUpdateInit = (async function() {
+  var coreModule = null, nativeDetected = false, runtimePlatform = "";
+  // Prefer Capacitor's global bridge first. Some Android WebViews expose the
+  // bridge globally while an ESM import of @capacitor/core may resolve separately.
   try {
-    var coreModule = await import("https://esm.sh/@capacitor/core@6.2.0");
-    jpIsNativePlatform = !!(coreModule.Capacitor && coreModule.Capacitor.isNativePlatform());
-    if (!jpIsNativePlatform) return true;
+    var globalCapacitor = window.Capacitor;
+    if (globalCapacitor) {
+      if (typeof globalCapacitor.isNativePlatform === "function") {
+        nativeDetected = !!globalCapacitor.isNativePlatform();
+      }
+      if (typeof globalCapacitor.getPlatform === "function") {
+        runtimePlatform = String(globalCapacitor.getPlatform() || "").toLowerCase();
+        if (runtimePlatform === "android" || runtimePlatform === "ios") nativeDetected = true;
+      }
+    }
+  } catch (e) { console.warn("JIO-PLAY global Capacitor detection failed", e); }
+
+  try {
+    coreModule = await import("https://esm.sh/@capacitor/core@6.2.0");
+    var moduleCapacitor = coreModule && coreModule.Capacitor;
+    if (moduleCapacitor) {
+      if (typeof moduleCapacitor.isNativePlatform === "function" && moduleCapacitor.isNativePlatform()) nativeDetected = true;
+      if (typeof moduleCapacitor.getPlatform === "function") {
+        runtimePlatform = String(moduleCapacitor.getPlatform() || runtimePlatform).toLowerCase();
+        if (runtimePlatform === "android" || runtimePlatform === "ios") nativeDetected = true;
+      }
+    }
+  } catch (e) {
+    // Do not abandon native detection just because the ESM core import failed.
+    console.warn("JIO-PLAY Capacitor core module import failed; checking native bridge fallback", e);
+  }
+
+  if (!nativeDetected && window.location.protocol === "capacitor:") nativeDetected = true;
+  jpIsNativePlatform = nativeDetected;
+  if (!jpIsNativePlatform) return true;
+
+  try {
     var liveModule = await import("https://esm.sh/@capawesome/capacitor-live-update@6.7.0");
-    jpLiveUpdatePlugin = liveModule.LiveUpdate;
+    jpLiveUpdatePlugin = liveModule && liveModule.LiveUpdate;
     if (!jpLiveUpdatePlugin || typeof jpLiveUpdatePlugin.ready !== "function") {
-      throw new Error("The installed APK does not include the JIO-PLAY live-update plugin.");
+      throw new Error("The installed APK does not include the JIO-PLAY live-update plugin. Install the latest compatible APK once.");
     }
     await jpLiveUpdatePlugin.ready();
     jpLiveUpdateReady = true;
@@ -4442,8 +4479,17 @@ window.JioLiveUpdate = {
   checkAndApply: async function() {
     var ready = await jpLiveUpdateInit;
     if (!jpIsNativePlatform) {
+      var cap = window.Capacitor;
+      var platform = "";
+      try { platform = cap && typeof cap.getPlatform === "function" ? String(cap.getPlatform() || "").toLowerCase() : ""; } catch (e) {}
+      if (window.location.protocol === "capacitor:" || platform === "android" || platform === "ios") {
+        throw new Error("JIO-PLAY detected an Android/iOS app, but its update engine did not initialize. Please try again. Your saved data is safe.");
+      }
       window.location.reload();
       return "Refreshing the latest JIO-PLAY web version...";
+    }
+    if (!ready || !jpLiveUpdateReady || !jpLiveUpdatePlugin) {
+      throw new Error("The JIO-PLAY update engine is unavailable. Please check your internet connection and try again.");
     }
     var result = await jpPrepareLatestUpdate();
     if (result.upToDate) return "JIO-PLAY is already up to date.";
