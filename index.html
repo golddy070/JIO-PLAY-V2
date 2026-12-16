@@ -3766,7 +3766,7 @@ hr,.line,.stat-head{border-color:#E61919!important}
     var st = $("btStatus");
     isPrinting = true; $("btPrint").disabled = true;
     try {
-      var r = renderSlipBitmap384(curSlip, 175);
+      var r = renderSlipBitmap384(curSlip, 140); // Reduced thermal density to lower print-head load; keep native 384-dot width.
       var header = new Uint8Array([0x1d, 0x76, 0x30, 0x00, r.widthBytes & 0xff, (r.widthBytes >> 8) & 0xff, r.height & 0xff, (r.height >> 8) & 0xff]);
       var footer = new Uint8Array(20).fill(0x0a), payload = new Uint8Array(header.length + r.bitmap.length + footer.length + 2);
       payload.set([0x1b, 0x40], 0); payload.set(header, 2); payload.set(r.bitmap, header.length + 2); payload.set(footer, header.length + 2 + r.bitmap.length);
