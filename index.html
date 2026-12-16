@@ -4742,7 +4742,7 @@ async function connectNativePrinter() {
     window.JioNativeBluetoothDiagnostics = services.map(function(svc) {
       return "Service " + svc.uuid + ": " + (svc.characteristics || []).map(function(ch) {
         var p = ch.properties || {};
-        return ch.uuid + " [write=" + !!p.write + ", noResponse=" + !!p.writeWithoutResponse + "]";
+        return ch.uuid + " [write=" + !!p.write + ", noResponse=" + !!p.writeWithoutResponse + ", notify=" + !!p.notify + ", indicate=" + !!p.indicate + "]";
       }).join("; ");
     }).join("\\n");
     // Only the SEZNIK printer data channel is valid for printing.
@@ -4755,7 +4755,9 @@ async function connectNativePrinter() {
         var chUuid = String(ch.uuid || "").toLowerCase();
         var props = ch.properties || {};
         if (chUuid.indexOf("0000ff02-") === 0 && (props.writeWithoutResponse || props.write)) {
-          found = { service: services[s].uuid, characteristic: ch.uuid, noResponse: !!props.writeWithoutResponse };
+          // Prefer acknowledged GATT writes whenever the printer supports them.
+          // writeWithoutResponse is only a fallback because it cannot confirm peripheral receipt.
+          found = { service: services[s].uuid, characteristic: ch.uuid, noResponse: !props.write && !!props.writeWithoutResponse };
           break;
         }
       }
@@ -4770,11 +4772,16 @@ async function connectNativePrinter() {
 }
 
 var nativePrintDiagnostic = {};
+function blePrintPause(ms) {
+  return new Promise(function(resolve) { setTimeout(resolve, ms); });
+}
 window.JioNativeBluetooth = {
   getLastDiagnostic: function() { return nativePrintDiagnostic; },
   print: async function(buffer) {
     var bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
-    var chunksSent = 0, chunkSize = 75, currentChunk = 0, negotiatedMtu = null, priorityRequested = false;
+    var chunksSent = 0, bytesSent = 0, chunkSize = 50, currentChunk = 0;
+    var negotiatedMtu = null, priorityRequested = false;
+    var noResponseDelayMs = 12, burstChunks = 20, cooldownMs = 100;
     nativePrintDiagnostic = {
       status: "Starting",
       stage: "Connecting to printer",
@@ -4782,6 +4789,7 @@ window.JioNativeBluetooth = {
       service: printerServiceId || "Not selected",
       characteristic: printerCharacteristicId || "Not selected",
       writeMode: "Not selected",
+      flowControl: "Not selected",
       totalBytes: bytes.length,
       bytesSent: 0,
       chunksSent: 0,
@@ -4799,68 +4807,96 @@ window.JioNativeBluetooth = {
       nativePrintDiagnostic.deviceId = printerDeviceId || "Unknown";
       nativePrintDiagnostic.service = printerServiceId || "Not selected";
       nativePrintDiagnostic.characteristic = printerCharacteristicId || "Not selected";
-      nativePrintDiagnostic.writeMode = printerUsesNoResponse ? "writeWithoutResponse" : "write";
+      nativePrintDiagnostic.writeMode = printerUsesNoResponse ? "writeWithoutResponse" : "write (with response)";
+      nativePrintDiagnostic.flowControl = printerUsesNoResponse
+        ? "Paced no-response transfer with periodic receive-buffer drain pauses"
+        : "Sequential GATT write acknowledgements";
       nativePrintDiagnostic.diagnostics = window.JioNativeBluetoothDiagnostics || "Not available";
-      // Ask Android for a low-latency connection during the print transfer.
-      // Use the validated 75-byte BLE chunk size.
-      // Keep BLE writes within the validated printer-compatible chunk size.
+
+      // Request low-latency connection priority during transfer.
       try {
         await BleClient.requestConnectionPriority(printerDeviceId, 1);
         priorityRequested = true;
         nativePrintDiagnostic.connectionPriority = "High requested";
       } catch (priorityError) {
-        nativePrintDiagnostic.connectionPriority = "High request unsupported: " + (priorityError && priorityError.message ? priorityError.message : String(priorityError));
+        nativePrintDiagnostic.connectionPriority = "High request unsupported: " +
+          (priorityError && priorityError.message ? priorityError.message : String(priorityError));
       }
+
+      // Respect the negotiated ATT payload size. Acknowledged writes can safely
+      // use larger packets because every write waits for the peripheral response.
       try {
         negotiatedMtu = await BleClient.getMtu(printerDeviceId);
         nativePrintDiagnostic.negotiatedMtu = negotiatedMtu;
-        // Increase BLE payload only when the negotiated MTU safely supports it.
-        // Keep the proven 75-byte fallback on printers/phones with a small MTU.
-        var mtuValue = Number(negotiatedMtu);
-        if (Number.isFinite(mtuValue) && mtuValue > 78) {
-          chunkSize = Math.min(120, mtuValue - 3);
-        }
-        nativePrintDiagnostic.chunkSize = chunkSize;
       } catch (mtuError) {
-        nativePrintDiagnostic.negotiatedMtu = "Unavailable: " + (mtuError && mtuError.message ? mtuError.message : String(mtuError));
-        nativePrintDiagnostic.chunkSize = chunkSize;
+        nativePrintDiagnostic.negotiatedMtu = "Unavailable: " +
+          (mtuError && mtuError.message ? mtuError.message : String(mtuError));
       }
-      for (var i = 0; i < bytes.length; i += chunkSize) {
-        currentChunk = Math.floor(i / chunkSize) + 1;
+      var mtuValue = Number(negotiatedMtu);
+      var maxPayload = Number.isFinite(mtuValue) && mtuValue > 3 ? mtuValue - 3 : 20;
+      chunkSize = printerUsesNoResponse
+        ? Math.min(50, maxPayload)
+        : Math.min(120, maxPayload);
+      chunkSize = Math.max(20, chunkSize);
+      nativePrintDiagnostic.chunkSize = chunkSize;
+
+      for (var offset = 0; offset < bytes.length; offset += chunkSize) {
+        currentChunk = chunksSent + 1;
         nativePrintDiagnostic.stage = "Writing BLE data";
         nativePrintDiagnostic.failedChunk = currentChunk;
-        var part = bytes.slice(i, i + chunkSize);
+        var part = bytes.slice(offset, Math.min(offset + chunkSize, bytes.length));
         var view = new DataView(part.buffer, part.byteOffset, part.byteLength);
+
         if (printerUsesNoResponse) {
-          await BleClient.writeWithoutResponse(printerDeviceId, printerServiceId, printerCharacteristicId, view);
-          // Short pacing gap: faster than 6 ms while retaining a small buffer-drain window.
-          await new Promise(function(resolve) { setTimeout(resolve, 2); });
+          // A no-response write only confirms that Android queued the packet.
+          // Keep packets small and deliberately pace them so the printer's
+          // receive buffer has time to drain instead of flooding it.
+          await BleClient.writeWithoutResponse(
+            printerDeviceId, printerServiceId, printerCharacteristicId, view
+          );
+          await blePrintPause(noResponseDelayMs);
+          if ((chunksSent + 1) % burstChunks === 0 && offset + part.length < bytes.length) {
+            nativePrintDiagnostic.stage = "Allowing printer receive buffer to drain";
+            await blePrintPause(cooldownMs);
+          }
         } else {
-          await BleClient.write(printerDeviceId, printerServiceId, printerCharacteristicId, view);
-          // Keep acknowledged writes paced to avoid overflowing the printer's receive buffer.
-          await new Promise(function(resolve) { setTimeout(resolve, 2); });
+          // The awaited write response is the peripheral-level GATT backpressure:
+          // do not queue the next packet until this one is acknowledged.
+          await BleClient.write(
+            printerDeviceId, printerServiceId, printerCharacteristicId, view
+          );
+          await blePrintPause(3);
         }
+
         chunksSent++;
+        bytesSent += part.length;
         nativePrintDiagnostic.chunksSent = chunksSent;
-        nativePrintDiagnostic.bytesSent = Math.min(chunksSent * chunkSize, bytes.length);
+        nativePrintDiagnostic.bytesSent = bytesSent;
         nativePrintDiagnostic.failedChunk = "None";
       }
+
+      // Give the printer time to consume the final queued bytes before the
+      // app reports transfer completion or starts another print.
+      await blePrintPause(printerUsesNoResponse ? 350 : 150);
+
       if (priorityRequested) {
         try {
           await BleClient.requestConnectionPriority(printerDeviceId, 0);
           nativePrintDiagnostic.connectionPriority = "Returned to balanced";
         } catch (restorePriorityError) {
-          nativePrintDiagnostic.connectionPriority = "High transfer completed; balanced restore unavailable";
+          nativePrintDiagnostic.connectionPriority = "Transfer completed; balanced restore unavailable";
         }
       }
+
       nativePrintDiagnostic.status = "Transfer finished";
-      nativePrintDiagnostic.stage = "All BLE chunks accepted";
+      nativePrintDiagnostic.stage = "All BLE data submitted; printer drain wait completed";
       return {
-        bytesSent: bytes.length,
+        bytesSent: bytesSent,
         chunksSent: chunksSent,
         service: printerServiceId,
         characteristic: printerCharacteristicId,
-        writeMode: printerUsesNoResponse ? "writeWithoutResponse" : "write",
+        writeMode: printerUsesNoResponse ? "writeWithoutResponse" : "write (with response)",
+        flowControl: nativePrintDiagnostic.flowControl,
         negotiatedMtu: nativePrintDiagnostic.negotiatedMtu,
         connectionPriority: nativePrintDiagnostic.connectionPriority,
         chunkSize: chunkSize,
@@ -4879,10 +4915,12 @@ window.JioNativeBluetooth = {
       nativePrintDiagnostic.error = err && err.message ? err.message : String(err);
       nativePrintDiagnostic.failedChunk = currentChunk || "Connection/setup";
       nativePrintDiagnostic.chunksSent = chunksSent;
-      nativePrintDiagnostic.bytesSent = Math.min(chunksSent * chunkSize, bytes.length);
+      nativePrintDiagnostic.bytesSent = bytesSent;
       nativePrintDiagnostic.service = printerServiceId || "Not selected";
       nativePrintDiagnostic.characteristic = printerCharacteristicId || "Not selected";
-      nativePrintDiagnostic.writeMode = printerUsesNoResponse ? "writeWithoutResponse" : (printerCharacteristicId ? "write" : "Not selected");
+      nativePrintDiagnostic.writeMode = printerUsesNoResponse
+        ? "writeWithoutResponse"
+        : (printerCharacteristicId ? "write (with response)" : "Not selected");
       nativePrintDiagnostic.diagnostics = window.JioNativeBluetoothDiagnostics || "Service list unavailable";
       throw err;
     }
