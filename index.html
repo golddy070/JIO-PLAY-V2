@@ -2501,8 +2501,19 @@ hr,.line,.stat-head{border-color:#E61919!important}
             throw new Error((slipHistoryResult.data && slipHistoryResult.data.error) || (slipHistoryResult.error && slipHistoryResult.error.message) || "Could not load your cloud slip history.");
           }
           var ownId = String(currentUser.id || "").trim().toLowerCase();
+          // Keep a snapshot of this device's slips before merging cloud history.
+          // Only slips absent from the server are pending uploads; re-uploading
+          // every cloud slip here caused slow, repeated writes on each refresh.
+          var localOwnSlips = hist.filter(function(s) {
+            return String(s.user || "").trim().toLowerCase() === ownId;
+          });
+          var remoteKeys = {};
+          slipHistoryResult.data.slips.forEach(function(s) {
+            if (!s || typeof s !== "object" || String(s.user || "").trim().toLowerCase() !== ownId) return;
+            var key = ensureSlipKey(s); if (key) remoteKeys[key] = true;
+          });
           var mergedByKey = {};
-          hist.filter(function(s) { return String(s.user || "").trim().toLowerCase() === ownId; }).forEach(function(s) {
+          localOwnSlips.forEach(function(s) {
             var key = ensureSlipKey(s); if (key) mergedByKey[key] = s;
           });
           slipHistoryResult.data.slips.forEach(function(s) {
@@ -2514,14 +2525,17 @@ hr,.line,.stat-head{border-color:#E61919!important}
           var fresh = refreshCurrentUserRecord();
           if (!fresh || fresh.status === "blocked") { clearLoginSession(); showLoginStatus("Your account is blocked by Admin.", true); showLogin(); return; }
           currentUser = fresh;
-          // Retry any locally stored slips for this user so entries created while
-          // cloud permissions were failing are safely recovered after this fix.
-          var pendingOwnSlips = hist.filter(function(s) {
-            return String(s.user || "").trim().toLowerCase() === String(currentUser.id || "").trim().toLowerCase();
+          // Recover only this device's local slips that are not yet in cloud.
+          var pendingOwnSlips = localOwnSlips.filter(function(s) {
+            return !remoteKeys[ensureSlipKey(s)];
           });
-          for (var pendingIndex = 0; pendingIndex < pendingOwnSlips.length; pendingIndex++) {
-            try { await pushSlipToSupabase(pendingOwnSlips[pendingIndex]); }
-            catch (pendingSaveError) { console.warn("Pending user slip sync failed", pendingSaveError); }
+          for (var pendingIndex = 0; pendingIndex < pendingOwnSlips.length; pendingIndex += 4) {
+            var pendingBatch = pendingOwnSlips.slice(pendingIndex, pendingIndex + 4);
+            await Promise.all(pendingBatch.map(function(pendingSlip) {
+              return pushSlipToSupabase(pendingSlip).catch(function(pendingSaveError) {
+                console.warn("Pending user slip sync failed", pendingSaveError);
+              });
+            }));
           }
         }
   
