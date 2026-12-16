@@ -60,12 +60,12 @@ jobs:
           path = Path("android/app/build.gradle")
           source = path.read_text()
           source, code_count = re.subn(
-              r"(?m)^(\\s*versionCode\\s+)\\d+\\s*$",
+              r"(?m)^(\s*versionCode\s+)\d+\s*$",
               lambda match: match.group(1) + "62",
               source,
           )
           source, name_count = re.subn(
-              r"""(?m)^(\\s*versionName\\s+)[\"'][^\"']+[\"']\\s*$""",
+              r"""(?m)^(\s*versionName\s+)[\"'][^\"']+[\"']\s*$""",
               lambda match: match.group(1) + '"1.0.62-audit"',
               source,
           )
