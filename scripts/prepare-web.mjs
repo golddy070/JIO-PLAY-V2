@@ -12,8 +12,8 @@ const buildId = process.env.GITHUB_SHA
 const nativeCompatibility = String(Number(packageJson.nativeCompatibility) || 0);
 
 let html = await readFile(sourcePath, "utf8");
-html = html.replaceAll("__JIO_PLAY_BUILD_ID__", buildId);
-html = html.replaceAll("__JIO_PLAY_NATIVE_COMPATIBILITY__", nativeCompatibility);
+html = html.split("__JIO_PLAY_BUILD_ID__").join(buildId);
+html = html.split("__JIO_PLAY_NATIVE_COMPATIBILITY__").join(nativeCompatibility);
 
 if (html.includes("__JIO_PLAY_BUILD_ID__") || html.includes("__JIO_PLAY_NATIVE_COMPATIBILITY__")) {
   throw new Error("JIO PLAY build placeholders were not replaced.");
