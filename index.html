@@ -4117,7 +4117,7 @@ hr,.line,.stat-head{border-color:#E61919!important}
   $("copy").onclick = function() { if (curSlip) copyTextReliable(formatSlipText(curSlip), this, "Copy Slip"); };
   $("shareBtn").onclick = async function() {
     if (!curSlip) return;
-    var btn = this, original = btn.textContent, txt = formatSlipText(curSlip).replace("Warning: Please check the slip carefully. Complaints after confirmation will not be accepted.\\n", "");
+    var btn = this, original = btn.textContent, txt = formatSlipText(curSlip).replace("Warning: Please check the slip carefully. Complaints after confirmation will not be accepted.\n", "");
     btn.disabled = true; btn.textContent = "OPENING SHARE...";
     try {
       if (window.JioNativeShare && window.JioNativeShare.shareText) {
