@@ -9,6 +9,14 @@ on:
       - "package.json"
       - "capacitor.config.json"
       - ".github/workflows/printer-audit-build.yml"
+  pull_request:
+    branches:
+      - main
+    paths:
+      - "index.html"
+      - "package.json"
+      - "capacitor.config.json"
+      - ".github/workflows/printer-audit-build.yml"
   workflow_dispatch:
 
 permissions:
