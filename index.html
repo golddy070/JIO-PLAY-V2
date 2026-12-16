@@ -1951,7 +1951,7 @@ hr,.line,.stat-head{border-color:#E61919!important}
     </div>
 
     <div class="stat-group" id="userMgmtBox">
-      <div class="stat-head"><b>Users, Status &amp; Multipliers</b><span id="userCountBadge">0</span></div>
+      <div class="stat-head"><b>Users, Status, Multipliers &amp; Commission</b><span id="userCountBadge">0</span></div>
       <div class="row">
         <input id="newUid" placeholder="New User ID (e.g. jack)">
         <input id="newUpwd" type="password" placeholder="Password (8+ characters)" autocomplete="new-password">
@@ -3661,7 +3661,7 @@ hr,.line,.stat-head{border-color:#E61919!important}
     var openUserIds = Array.from(userRoot.querySelectorAll(".user-drawer[open]"))
       .map(function(el) { return el.getAttribute("data-user-id"); });
     var activeUserField = activeUserElement && userRoot.contains(activeUserElement) ? {
-      uid: activeUserElement.getAttribute("data-muid") || activeUserElement.getAttribute("data-uid") || activeUserElement.getAttribute("data-saveuid"),
+      uid: activeUserElement.getAttribute("data-muid") || activeUserElement.getAttribute("data-uid") || activeUserElement.getAttribute("data-saveuid") || activeUserElement.getAttribute("data-cuid"),
       key: activeUserElement.getAttribute("data-mkey"), cls: activeUserElement.className, value: activeUserElement.value
     } : null;
     var codeMap = getUserCodeMap(users);
@@ -3676,7 +3676,7 @@ hr,.line,.stat-head{border-color:#E61919!important}
     if (activeUserField) {
       var restoredField = Array.from(userRoot.querySelectorAll("input,select")).find(function(el) {
         return el.className === activeUserField.cls &&
-          (el.getAttribute("data-muid") || el.getAttribute("data-uid") || el.getAttribute("data-saveuid")) === activeUserField.uid &&
+          (el.getAttribute("data-muid") || el.getAttribute("data-uid") || el.getAttribute("data-saveuid") || el.getAttribute("data-cuid")) === activeUserField.uid &&
           el.getAttribute("data-mkey") === activeUserField.key;
       });
       if (restoredField) { restoredField.value = activeUserField.value; restoredField.focus(); }
