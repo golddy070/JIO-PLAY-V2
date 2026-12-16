@@ -2876,11 +2876,22 @@ hr,.line,.stat-head{border-color:#E61919!important}
     // Slip generation and regular-user sessions only consume the saved copy.
     if (!forceRemote || !isAdmin()) return isValidMarketDaysMap(liveMarketDays);
     try {
-      var response = await fetch(LIVE_RESULT_CALENDAR_URL + "/rest/v1/live_result_data?id=eq.1&select=data", {
-        cache: "no-store",
-        headers: { apikey: LIVE_RESULT_CALENDAR_KEY, Accept: "application/json" },
-        signal: AbortSignal.timeout(7000)
-      });
+      // Older Android WebViews may not support AbortSignal.timeout().
+      // Keep the 7-second protection where AbortController is available.
+      var calendarAbort = typeof AbortController !== "undefined" ? new AbortController() : null;
+      var calendarTimeout = calendarAbort ? setTimeout(function() {
+        try { calendarAbort.abort(); } catch (ignore) {}
+      }, 7000) : null;
+      var response;
+      try {
+        response = await fetch(LIVE_RESULT_CALENDAR_URL + "/rest/v1/live_result_data?id=eq.1&select=data", {
+          cache: "no-store",
+          headers: { apikey: LIVE_RESULT_CALENDAR_KEY, Accept: "application/json" },
+          signal: calendarAbort ? calendarAbort.signal : undefined
+        });
+      } finally {
+        if (calendarTimeout !== null) clearTimeout(calendarTimeout);
+      }
       if (!response.ok) throw new Error("LIVE RESULT calendar unavailable (HTTP " + response.status + ")");
       var records = await response.json();
       var published = records && records[0] && records[0].data;
@@ -4697,6 +4708,8 @@ async function connectNativePrinter() {
   }
   if (printerDeviceId && !printerConnected) {
     try {
+      // Clear any stale GATT session before reconnecting (helps on some Android phones).
+      try { await BleClient.disconnect(printerDeviceId); } catch (staleConnectionError) {}
       await BleClient.connect(printerDeviceId, function() {
         printerConnected = false;
         printerServiceId = null;
@@ -4705,6 +4718,7 @@ async function connectNativePrinter() {
       printerConnected = true;
     } catch (e) {
       printerDeviceId = null;
+      printerConnected = false;
       try { localStorage.removeItem(printerStorageKey); } catch (ignore) {}
     }
   }
