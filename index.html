@@ -2242,7 +2242,7 @@ hr,.line,.stat-head{border-color:#E61919!important}
   var resultAdminPanelOpen = false, linkSettingsPanelOpen = false;
   var marketConfig = normalizeMarketConfig(ld("jio_play_market_v39", {}), heads);
   sv("jio_play_market_v39", marketConfig);
-  var liveMarketDays = null;
+  var liveMarketDays = null, marketCalendarSyncedThisSession = false;
   var currentUser = null;
   var hi = ld("jio_play_hi_v24", 0);
   if (typeof hi !== "number" || hi < 0 || hi >= heads.length) hi = 0;
@@ -2414,7 +2414,7 @@ hr,.line,.stat-head{border-color:#E61919!important}
     if (!supabaseClient) { updateCloudBadge("Supabase unavailable", false); return; }
     try {
       var safeUsers = users.map(function(u) { return { id: u.id, role: u.role, status: u.status, multipliers: u.multipliers }; });
-      var payload = { heads: heads, users: safeUsers, savedResults: savedResults, marketConfig: marketConfig, resultSlides: resultSlides, adminAnnouncement: adminAnnouncement, slideSpeed: slideSpeed, headerLinkUrl: headerLinkUrl, slipCounter: slipCounter, updatedAt: Date.now() };
+      var payload = { heads: heads, users: safeUsers, savedResults: savedResults, marketConfig: marketConfig, marketWorkingDays: isValidMarketDaysMap(liveMarketDays) ? liveMarketDays : {}, resultSlides: resultSlides, adminAnnouncement: adminAnnouncement, slideSpeed: slideSpeed, headerLinkUrl: headerLinkUrl, slipCounter: slipCounter, updatedAt: Date.now() };
       var r = await supabaseClient.from("jio_play_state").upsert({ id: "main", data: { meta: payload }, updated_at: new Date().toISOString() }, { onConflict: "id" });
       if (r.error) throw r.error;
       updateCloudBadge("Cloud Synced", true);
@@ -2481,6 +2481,10 @@ hr,.line,.stat-head{border-color:#E61919!important}
         if (Number(meta.slideSpeed)) { slideSpeed = Math.max(4, Math.min(5, Number(meta.slideSpeed))); sv("jio_play_result_speed_v1", slideSpeed); }
         if (typeof meta.headerLinkUrl === "string") { headerLinkUrl = meta.headerLinkUrl; sv("jio_play_header_link_v1", headerLinkUrl); }
         if (meta.marketConfig && typeof meta.marketConfig === "object") { marketConfig = normalizeMarketConfig(meta.marketConfig, heads); sv("jio_play_market_v39", marketConfig); }
+        if (isValidMarketDaysMap(meta.marketWorkingDays)) {
+          liveMarketDays = meta.marketWorkingDays;
+          try { window.localStorage.setItem("jio_play_live_market_days_v1", JSON.stringify(liveMarketDays)); } catch (e) {}
+        }
         fillHeads();
       }
       if (!skipSlipHistory) {
@@ -2543,6 +2547,13 @@ hr,.line,.stat-head{border-color:#E61919!important}
           // Slip history is independent of market/session settings. A history
           // read or recovery failure must not block a new slip from being made.
           console.warn("Slip history refresh failed; generation can continue", historyError);
+        }
+      }
+      if (isAdmin() && !marketCalendarSyncedThisSession) {
+        marketCalendarSyncedThisSession = true;
+        var calendarSync = await refreshLiveMarketDays(true);
+        if (calendarSync.ok && (calendarSync.changed || !data || !isValidMarketDaysMap((data.meta || data).marketWorkingDays))) {
+          await pushMetaToSupabase();
         }
       }
       applyRolePermissions(); updateSessionUI(); renderDesk(); renderHistory(); renderDataTab(); renderLoadingTab(); renderHisabTab(); renderMarketTab();
@@ -2832,7 +2843,16 @@ hr,.line,.stat-head{border-color:#E61919!important}
     var mondayIndex = weekdayIndex === 0 ? 6 : weekdayIndex - 1;
     return mondayIndex < Number(count);
   }
-  async function refreshLiveMarketDays() {
+  function isValidMarketDaysMap(value) {
+    return !!value && typeof value === "object" && !Array.isArray(value) &&
+      Object.keys(value).length > 0 && Object.keys(value).every(function(name) {
+        return !!String(name || "").trim() && [5, 6, 7].includes(Number(value[name]));
+      });
+  }
+  async function refreshLiveMarketDays(forceRemote) {
+    // The LIVE RESULT calendar is synchronized by Admin, then stored in JIO PLAY.
+    // Slip generation and regular-user sessions only consume the saved copy.
+    if (!forceRemote || !isAdmin()) return isValidMarketDaysMap(liveMarketDays);
     try {
       var response = await fetch(LIVE_RESULT_CALENDAR_URL + "/rest/v1/live_result_data?id=eq.1&select=data", {
         cache: "no-store",
@@ -2849,32 +2869,17 @@ hr,.line,.stat-head{border-color:#E61919!important}
         var days = Number(market.daysPerWeek);
         if ([5, 6, 7].includes(days)) next[String(market.name).trim().toUpperCase()] = days;
       });
-      if (!Object.keys(next).length) throw new Error("LIVE RESULT market calendar is empty");
+      if (!isValidMarketDaysMap(next)) throw new Error("LIVE RESULT market calendar is empty or invalid");
+      var changed = JSON.stringify(liveMarketDays || {}) !== JSON.stringify(next);
       liveMarketDays = next;
       try {
         window.localStorage.setItem("jio_play_live_market_days_v1", JSON.stringify(next));
         window.localStorage.setItem("jio_play_live_market_days_saved_at_v1", String(Date.now()));
       } catch (e) {}
-      return true;
+      return { ok: true, changed: changed };
     } catch (e) {
-      // Use a previously verified calendar during a temporary LIVE RESULT
-      // network outage. Never invent defaults: the cached map must contain
-      // valid market names and 5/6/7-day values. User slip saves are checked
-      // again by the server against the live calendar.
-      var cached = liveMarketDays;
-      var cachedAt = 0;
-      try { cachedAt = Number(window.localStorage.getItem("jio_play_live_market_days_saved_at_v1") || 0); } catch (ignore) {}
-      var cacheValid = cached && typeof cached === "object" && Object.keys(cached).length > 0 &&
-        Object.keys(cached).every(function(name) {
-          return !!String(name || "").trim() && [5, 6, 7].includes(Number(cached[name]));
-        });
-      var cacheAge = cachedAt ? Date.now() - cachedAt : 0;
-      if (cacheValid && (!cachedAt || (cacheAge >= 0 && cacheAge <= 24 * 60 * 60 * 1000))) {
-        console.warn("LIVE RESULT calendar refresh failed; using last verified market calendar", e);
-        return true;
-      }
-      console.warn("Could not refresh LIVE RESULT working days and no recent valid cache is available", e);
-      return false;
+      console.warn("LIVE RESULT calendar sync failed; retaining JIO PLAY saved calendar", e);
+      return { ok: isValidMarketDaysMap(liveMarketDays), changed: false };
     }
   }
   try {
@@ -2910,8 +2915,7 @@ hr,.line,.stat-head{border-color:#E61919!important}
     }
     updatePublishedResultReadout();
   }
-  refreshLiveMarketDays().then(function(ok) { if (ok) fillHeads(); });
-  window.setInterval(function() { refreshLiveMarketDays().then(function(ok) { if (ok) fillHeads(); }); }, 300000);
+  fillHeads();
   function getExpandedSlipRows(slip) {
     if (!slip) return [];
     if (Array.isArray(slip.expandedRows) && slip.expandedRows.length) return slip.expandedRows;
@@ -3687,7 +3691,7 @@ hr,.line,.stat-head{border-color:#E61919!important}
   function formatSlipText(s) {
     var sid = ensureSlipId(s), sums = s.partTotals || computeFiveTotals(s.rows);
     var parts = CATS.map(function(name, idx) { return sums[idx] ? name + ": " + sums[idx] : ""; }).filter(Boolean).join("\n");
-    return stamp(s.t) + "\nSlip #" + sid + " · " + s.head + (s.session ? " (" + s.session + ")" : "") + "\n--------------------\n" + s.rows.map(function(r) { return (r.slipLabel || r.n) + " = " + rowDisplayAmount(r); }).join("\n") + "\n--------------------\n" + (parts ? parts + "\n--------------------\n" : "") + "TOTAL: " + s.total + "\n\nWarning:\n" + WARN;
+    return "JIO PLAY\nSLIP COPY\n" + stamp(s.t) + "\nSlip #" + sid + " · " + s.head + (s.session ? " (" + s.session + ")" : "") + "\n--------------------\n" + s.rows.map(function(r) { return (r.slipLabel || r.n) + " = " + rowDisplayAmount(r); }).join("\n") + "\n--------------------\n" + (parts ? parts + "\n--------------------\n" : "") + "TOTAL: " + s.total + "\n\nWarning: " + WARN;
   }
 
   var btDevice = null, btChar = null, isPrinting = false;
@@ -3696,12 +3700,14 @@ hr,.line,.stat-head{border-color:#E61919!important}
     CATS.forEach(function(name, idx) { if (sums[idx]) activeParts.push({ name: name, val: sums[idx] }); });
     var canvas = document.createElement("canvas"); canvas.width = W; canvas.height = 420 + s.rows.length * 26;
     var ctx = canvas.getContext("2d"); ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, canvas.width, canvas.height); ctx.fillStyle = "#000000"; ctx.textBaseline = "top";
-    var y = 8; ctx.font = "16px monospace"; ctx.textAlign = "right"; ctx.fillText(stamp(s.t), W - pad, y); y += 24;
+    var y = 8; ctx.font = "bold 24px sans-serif"; ctx.textAlign = "center"; ctx.fillText("JIO PLAY", W / 2, y); y += 28;
+    ctx.font = "16px monospace"; ctx.textAlign = "right"; ctx.fillText(stamp(s.t), W - pad, y); y += 24;
     ctx.font = "bold 22px sans-serif"; ctx.textAlign = "left"; ctx.fillText("#" + sid + " " + s.head + (s.session ? " (" + s.session + ")" : ""), pad, y); y += 34;
     ctx.font = "20px monospace"; s.rows.forEach(function(r) { ctx.fillText((r.slipLabel || r.n) + " = " + rowDisplayAmount(r), pad, y); y += 26; }); y += 10;
     activeParts.forEach(function(p) { ctx.font = "18px sans-serif"; ctx.fillText(p.name + ": " + p.val, pad, y); y += 24; });
     ctx.font = "bold 22px monospace"; ctx.fillText("TOTAL: " + s.total, pad, y); y += 34;
-    ctx.font = "17px sans-serif"; ctx.fillText(WARN, pad, y); y += 160;
+    ctx.font = "bold 17px sans-serif"; ctx.fillText("Warning:", pad, y); y += 22;
+    ctx.font = "16px sans-serif"; ctx.fillText(WARN, pad, y); y += 160;
     var finalH = Math.min(canvas.height, y), imgData = ctx.getImageData(0, 0, W, finalH).data, bytesPerRow = W / 8, bitmap = new Uint8Array(bytesPerRow * finalH);
     for (var row = 0; row < finalH; row++) {
       for (var col = 0; col < W; col++) {
@@ -3858,18 +3864,14 @@ hr,.line,.stat-head{border-color:#E61919!important}
   $("gen").onclick = async function() {
     // Refresh independent preflight sources together. Do not download slip
     // history here: history size/RLS must never block market validation.
-    var preflight = await Promise.all([
-      refreshLiveMarketDays(),
-      supabaseClient ? pullStateFromSupabase(true, { skipSlipHistory: true }) : Promise.resolve(true)
-    ]);
-    var calendarFresh = preflight[0], stateFresh = preflight[1];
-    if (!calendarFresh) {
-      $("errbox").textContent = "Cannot verify LIVE RESULT working days. Please check your internet connection and try again.";
+    var stateFresh = supabaseClient ? await pullStateFromSupabase(true, { skipSlipHistory: true }) : false;
+    if (!stateFresh) {
+      $("errbox").textContent = "Cannot refresh market settings. Please check your connection and try again. Your existing slips are unchanged.";
       $("errbox").classList.remove("hide");
       return;
     }
-    if (!stateFresh) {
-      $("errbox").textContent = "Cannot refresh market settings. Please check your connection and try again. Your existing slips are unchanged.";
+    if (!isValidMarketDaysMap(liveMarketDays)) {
+      $("errbox").textContent = "Market working-day settings are not saved in JIO PLAY yet. Please ask Admin to sync the market calendar once.";
       $("errbox").classList.remove("hide");
       return;
     }
