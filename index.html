@@ -4133,7 +4133,7 @@ hr,.line,.stat-head{border-color:#E61919!important}
   };
   function makeSlipPdf(s) {
     if (!window.jspdf || !window.jspdf.jsPDF) throw new Error("PDF generator is still loading. Please try again.");
-    var text = formatSlipText(s), lines = text.split("\n"), width = 794, pad = 48, lineHeight = 42;
+    var text = formatSlipText(s).replace(/^JIO PLAY\nSLIP COPY\n/, ""), lines = text.split("\n"), width = 794, pad = 48, lineHeight = 42;
     var measureCanvas = document.createElement("canvas"), mctx = measureCanvas.getContext("2d");
     mctx.font = '27px "Noto Sans Devanagari", "Plus Jakarta Sans", sans-serif';
     var wrapped = [];
