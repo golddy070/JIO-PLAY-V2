@@ -3720,17 +3720,30 @@ hr,.line,.stat-head{border-color:#E61919!important}
   function renderSlipBitmap384(s, lumThreshold) {
     var W = 384, pad = 16, sid = ensureSlipId(s), sums = s.partTotals || computeFiveTotals(s.rows), activeParts = [];
     CATS.forEach(function(name, idx) { if (sums[idx]) activeParts.push({ name: name, val: sums[idx] }); });
-    var canvas = document.createElement("canvas"); canvas.width = W; canvas.height = 420 + s.rows.length * 26;
-    var ctx = canvas.getContext("2d"); ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, canvas.width, canvas.height); ctx.fillStyle = "#000000"; ctx.textBaseline = "top";
-    var y = 8; ctx.font = "bold 24px sans-serif"; ctx.textAlign = "center"; ctx.fillText("JIO PLAY", W / 2, y); y += 28;
-    ctx.font = "16px monospace"; ctx.textAlign = "right"; ctx.fillText(stamp(s.t), W - pad, y); y += 24;
-    ctx.font = "bold 22px sans-serif"; ctx.textAlign = "left"; ctx.fillText("#" + sid + " " + s.head + (s.session ? " (" + s.session + ")" : ""), pad, y); y += 34;
-    ctx.font = "20px monospace"; s.rows.forEach(function(r) { ctx.fillText((r.slipLabel || r.n) + " = " + rowDisplayAmount(r), pad, y); y += 26; }); y += 10;
-    activeParts.forEach(function(p) { ctx.font = "18px sans-serif"; ctx.fillText(p.name + ": " + p.val, pad, y); y += 24; });
-    ctx.font = "bold 22px monospace"; ctx.fillText("TOTAL: " + s.total, pad, y); y += 34;
-    ctx.font = "bold 17px sans-serif"; ctx.fillText("Warning:", pad, y); y += 22;
-    ctx.font = "16px sans-serif"; ctx.fillText(WARN, pad, y); y += 160;
-    var finalH = Math.min(canvas.height, y), imgData = ctx.getImageData(0, 0, W, finalH).data, bytesPerRow = W / 8, bitmap = new Uint8Array(bytesPerRow * finalH);
+    var canvas = document.createElement("canvas"); canvas.width = W; canvas.height = 1200;
+    var ctx = canvas.getContext("2d"); ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, W, canvas.height); ctx.fillStyle = "#000000"; ctx.textBaseline = "top";
+    var y = 10;
+    ctx.font = "900 28px sans-serif"; ctx.textAlign = "center"; ctx.fillText("JIO PLAY", W / 2, y); y += 36;
+    ctx.font = "bold 18px monospace"; ctx.textAlign = "right"; ctx.fillText(stamp(s.t), W - pad, y); y += 28;
+    ctx.font = "900 23px sans-serif"; ctx.textAlign = "left";
+    var heading = "#" + sid + " " + s.head + (s.session ? " (" + s.session + ")" : "");
+    ctx.fillText(heading, pad, y, W - pad * 2); y += 38;
+    ctx.font = "bold 22px monospace";
+    s.rows.forEach(function(r) { ctx.fillText((r.slipLabel || r.n) + " = " + rowDisplayAmount(r), pad, y, W - pad * 2); y += 29; });
+    y += 10;
+    activeParts.forEach(function(p) { ctx.font = "bold 20px sans-serif"; ctx.fillText(p.name + ": " + p.val, pad, y, W - pad * 2); y += 27; });
+    ctx.font = "900 24px monospace"; ctx.fillText("TOTAL: " + s.total, pad, y); y += 38;
+    ctx.font = "900 20px sans-serif"; ctx.fillText("Warning:", pad, y); y += 27;
+    ctx.font = 'bold 19px "Noto Sans Devanagari", sans-serif';
+    var warningWords = String(WARN).split(/\\s+/), warningLine = "", warningLines = [];
+    warningWords.forEach(function(word) {
+      var candidate = warningLine ? warningLine + " " + word : word;
+      if (warningLine && ctx.measureText(candidate).width > W - pad * 2) { warningLines.push(warningLine); warningLine = word; }
+      else warningLine = candidate;
+    });
+    if (warningLine) warningLines.push(warningLine);
+    warningLines.forEach(function(line) { ctx.fillText(line, pad, y); y += 27; });
+    var finalH = y + 18, imgData = ctx.getImageData(0, 0, W, finalH).data, bytesPerRow = W / 8, bitmap = new Uint8Array(bytesPerRow * finalH);
     for (var row = 0; row < finalH; row++) {
       for (var col = 0; col < W; col++) {
         var idx = (row * W + col) * 4;
@@ -3753,7 +3766,7 @@ hr,.line,.stat-head{border-color:#E61919!important}
     var st = $("btStatus");
     isPrinting = true; $("btPrint").disabled = true;
     try {
-      var r = renderSlipBitmap384(curSlip, 100);
+      var r = renderSlipBitmap384(curSlip, 175);
       var header = new Uint8Array([0x1d, 0x76, 0x30, 0x00, r.widthBytes & 0xff, (r.widthBytes >> 8) & 0xff, r.height & 0xff, (r.height >> 8) & 0xff]);
       var footer = new Uint8Array(20).fill(0x0a), payload = new Uint8Array(header.length + r.bitmap.length + footer.length + 2);
       payload.set([0x1b, 0x40], 0); payload.set(header, 2); payload.set(r.bitmap, header.length + 2); payload.set(footer, header.length + 2 + r.bitmap.length);
