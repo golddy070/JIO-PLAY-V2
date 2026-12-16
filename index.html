@@ -2769,7 +2769,18 @@ hr,.line,.stat-head{border-color:#E61919!important}
   $("resultSlideDots").addEventListener("click",function(e){var b=e.target.closest("[data-result-index]");if(b){activeResultSlide=Number(b.getAttribute("data-result-index"));renderResultSlides();}});
   $("resultSlidesCard").addEventListener("mouseenter",function(){if(window.resultSlideTimer)clearInterval(window.resultSlideTimer);});
   $("resultSlidesCard").addEventListener("mouseleave",startResultRotation);
-  window.setInterval(function(){if(currentUser&&supabaseClient){pullStateFromSupabase(true);}},12000);
+  var jpBackgroundStatePullInFlight = false;
+  window.setInterval(async function() {
+    if (!currentUser || !supabaseClient || jpBackgroundStatePullInFlight) return;
+    jpBackgroundStatePullInFlight = true;
+    try {
+      // Frequent background polling refreshes settings only. Full slip history
+      // is loaded on demand, never every 12 seconds.
+      await pullStateFromSupabase(true, { skipSlipHistory: true });
+    } finally {
+      jpBackgroundStatePullInFlight = false;
+    }
+  }, 12000);
   expireResultSlidesForDay();
   mergeSavedResultsIntoSlides();
   renderResultSlides();renderSlideAdminList();startResultRotation();
