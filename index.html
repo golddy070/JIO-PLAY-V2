@@ -4820,10 +4820,12 @@ window.JioNativeBluetooth = {
         var view = new DataView(part.buffer, part.byteOffset, part.byteLength);
         if (printerUsesNoResponse) {
           await BleClient.writeWithoutResponse(printerDeviceId, printerServiceId, printerCharacteristicId, view);
-          await new Promise(function(resolve) { setTimeout(resolve, 6); });
+          // Short pacing gap: faster than 6 ms while retaining a small buffer-drain window.
+          await new Promise(function(resolve) { setTimeout(resolve, 2); });
         } else {
           await BleClient.write(printerDeviceId, printerServiceId, printerCharacteristicId, view);
-          await new Promise(function(resolve) { setTimeout(resolve, 6); });
+          // Keep acknowledged writes paced to avoid overflowing the printer's receive buffer.
+          await new Promise(function(resolve) { setTimeout(resolve, 2); });
         }
         chunksSent++;
         nativePrintDiagnostic.chunksSent = chunksSent;
