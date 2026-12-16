@@ -4781,7 +4781,8 @@ window.JioNativeBluetooth = {
     var bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
     var chunksSent = 0, bytesSent = 0, chunkSize = 50, currentChunk = 0;
     var negotiatedMtu = null, priorityRequested = false;
-    var noResponseDelayMs = 12, burstChunks = 20, cooldownMs = 100;
+    // Conservative SEZNIK C19 pacing: avoid flooding its BLE receive buffer.
+    var noResponseDelayMs = 40, burstChunks = 5, cooldownMs = 250;
     nativePrintDiagnostic = {
       status: "Starting",
       stage: "Connecting to printer",
