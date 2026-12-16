@@ -4333,7 +4333,8 @@ async function jpEnsureStartupBackup() {
 window.addEventListener("jio-play-session-ready", jpEnsureStartupBackup);
 if (window.JioPlayIsLoggedIn && window.JioPlayIsLoggedIn()) jpEnsureStartupBackup();
 
-// Self-hosted OTA updater. The bundle is published alongside each GitHub APK release.
+// Self-hosted OTA updater. Shared release validation/download logic is used by
+// both the manual button and the background checker.
 var jpLiveUpdatePlugin = null;
 var jpLiveUpdateReady = false, jpIsNativePlatform = false;
 var jpLiveUpdateInit = (async function() {
@@ -4343,6 +4344,9 @@ var jpLiveUpdateInit = (async function() {
     if (!jpIsNativePlatform) return true;
     var liveModule = await import("https://esm.sh/@capawesome/capacitor-live-update@6.7.0");
     jpLiveUpdatePlugin = liveModule.LiveUpdate;
+    if (!jpLiveUpdatePlugin || typeof jpLiveUpdatePlugin.ready !== "function") {
+      throw new Error("The installed APK does not include the JIO-PLAY live-update plugin.");
+    }
     await jpLiveUpdatePlugin.ready();
     jpLiveUpdateReady = true;
     return true;
@@ -4351,6 +4355,89 @@ var jpLiveUpdateInit = (async function() {
     return false;
   }
 })();
+
+var jpReleaseCheckPromise = null;
+async function jpFetchLatestRelease() {
+  if (jpReleaseCheckPromise) return jpReleaseCheckPromise;
+  jpReleaseCheckPromise = (async function() {
+    var controller = typeof AbortController !== "undefined" ? new AbortController() : null;
+    var timeout = controller ? setTimeout(function(){ controller.abort(); }, 20000) : null;
+    try {
+      var response = await fetch("https://api.github.com/repos/golddy070/JIO-PLAY-V2/releases/latest", {
+        headers: { "Accept": "application/vnd.github+json" },
+        cache: "no-store",
+        signal: controller ? controller.signal : undefined
+      });
+      if (!response.ok) {
+        var detail = "";
+        try { var errorBody = await response.json(); detail = errorBody && errorBody.message ? " " + errorBody.message : ""; } catch (e) {}
+        if (response.status === 403 || response.status === 429) {
+          throw new Error("GitHub is temporarily limiting update checks. Please try again in a few minutes." + detail);
+        }
+        throw new Error("GitHub update check failed (HTTP " + response.status + ")." + detail);
+      }
+      var release = await response.json();
+      if (!release || release.draft || release.prerelease || !Array.isArray(release.assets)) {
+        throw new Error("GitHub did not return a published JIO-PLAY release.");
+      }
+      var bundleAsset = release.assets.find(function(asset) {
+        return asset && asset.name === "JIO-PLAY-web.zip" && asset.state === "uploaded" &&
+          Number(asset.size) > 0 && /^https:\/\//i.test(String(asset.browser_download_url || ""));
+      });
+      var bundleId = String(release.tag_name || "");
+      var compatibilityMatch = String(release.body || "").match(/Native compatibility:\s*(\d+)/i);
+      if (!/^jio-play-[0-9]+$/.test(bundleId) || !bundleAsset || !compatibilityMatch) {
+        throw new Error("The latest GitHub release is missing a valid web bundle or compatibility metadata.");
+      }
+      return { release: release, asset: bundleAsset, bundleId: bundleId,
+        compatibility: Number(compatibilityMatch[1]) };
+    } catch (e) {
+      if (e && e.name === "AbortError") throw new Error("Update check timed out. Check your internet connection and try again.");
+      throw e;
+    } finally {
+      if (timeout) clearTimeout(timeout);
+    }
+  })();
+  try { return await jpReleaseCheckPromise; }
+  finally { jpReleaseCheckPromise = null; }
+}
+
+async function jpPrepareLatestUpdate() {
+  var ready = await jpLiveUpdateInit;
+  if (!jpIsNativePlatform) return { browser: true };
+  if (!ready || !jpLiveUpdatePlugin || !jpLiveUpdateReady) {
+    throw new Error("The live-update engine is unavailable. This device needs the compatible JIO-PLAY APK installed once.");
+  }
+  var latest = await jpFetchLatestRelease();
+  var installedCompatibility = Number(window.JIO_PLAY_NATIVE_COMPATIBILITY || 0);
+  if (latest.compatibility !== installedCompatibility) {
+    throw new Error("This update requires a newer Android APK (native compatibility " +
+      latest.compatibility + "). Install the latest JIO-PLAY APK once.");
+  }
+  var installedBuild = String(window.JIO_PLAY_BUILD_ID || "");
+  if (latest.bundleId === installedBuild) return { upToDate: true, bundleId: latest.bundleId };
+
+  var current = await jpLiveUpdatePlugin.getCurrentBundle();
+  if (current && current.bundleId === latest.bundleId) {
+    return { upToDate: true, bundleId: latest.bundleId };
+  }
+  var next = await jpLiveUpdatePlugin.getNextBundle();
+  if (next && next.bundleId === latest.bundleId) {
+    return { staged: true, bundleId: latest.bundleId };
+  }
+  var downloaded = await jpLiveUpdatePlugin.getBundles();
+  var knownBundles = downloaded && Array.isArray(downloaded.bundleIds) ? downloaded.bundleIds : [];
+  if (knownBundles.indexOf(latest.bundleId) < 0) {
+    await jpLiveUpdatePlugin.downloadBundle({
+      url: latest.asset.browser_download_url,
+      bundleId: latest.bundleId,
+      artifactType: "zip"
+    });
+  }
+  await jpLiveUpdatePlugin.setNextBundle({ bundleId: latest.bundleId });
+  return { staged: true, bundleId: latest.bundleId };
+}
+
 window.JioLiveUpdate = {
   checkAndApply: async function() {
     var ready = await jpLiveUpdateInit;
@@ -4358,78 +4445,36 @@ window.JioLiveUpdate = {
       window.location.reload();
       return "Refreshing the latest JIO-PLAY web version...";
     }
-    if (!ready || !jpLiveUpdatePlugin || !jpLiveUpdateReady) {
-      throw new Error("Live update engine is unavailable. Install the latest JIO-PLAY APK once.");
+    var result = await jpPrepareLatestUpdate();
+    if (result.upToDate) return "JIO-PLAY is already up to date.";
+    if (!window.confirm("JIO-PLAY update " + result.bundleId + " is ready. Apply it now? Your saved slips and login data remain on this device.")) {
+      return "Update is ready and will apply the next time JIO-PLAY starts.";
     }
-    var releaseResponse = await fetch("https://api.github.com/repos/golddy070/JIO-PLAY-V2/releases/latest", {
-      headers: { "Accept": "application/vnd.github+json" },
-      cache: "no-store"
-    });
-    if (!releaseResponse.ok) throw new Error("Could not check GitHub releases (HTTP " + releaseResponse.status + ").");
-    var release = await releaseResponse.json();
-    var bundleAsset = (release.assets || []).find(function(asset){ return asset.name === "JIO-PLAY-web.zip"; });
-    if (!bundleAsset) throw new Error("This release does not contain a web-update bundle yet.");
-    var bundleId = String(release.tag_name || "");
-    var compatibilityMatch = String(release.body || "").match(/Native compatibility:\s*(\d+)/i);
-    if (!/^jio-play-[0-9]+$/.test(bundleId) || !compatibilityMatch) throw new Error("The GitHub release update metadata is invalid.");
-    var installedCompatibility = Number(window.JIO_PLAY_NATIVE_COMPATIBILITY || 0);
-    if (Number(compatibilityMatch[1]) !== installedCompatibility) {
-      throw new Error("This update needs a newer Android APK. Install the latest APK once; compatible web updates will then install without APK replacement.");
-    }
-    var installedBuild = String(window.JIO_PLAY_BUILD_ID || "");
-    if (bundleId === installedBuild) return "JIO-PLAY is already up to date.";
-    var downloaded = await jpLiveUpdatePlugin.getBundles();
-    var knownBundles = downloaded && Array.isArray(downloaded.bundleIds) ? downloaded.bundleIds : [];
-    if (knownBundles.indexOf(bundleId) < 0) {
-      await jpLiveUpdatePlugin.downloadBundle({
-        url: bundleAsset.browser_download_url,
-        bundleId: bundleId,
-        artifactType: "zip"
-      });
-    }
-    if (!window.confirm("A JIO-PLAY update is ready. Apply it now? Your saved slips and login data remain on this device.")) {
-      return "Update downloaded but not applied. You can apply it later from Update App.";
-    }
-    await jpLiveUpdatePlugin.setNextBundle({ bundleId: bundleId });
     await jpLiveUpdatePlugin.reload();
     return "Applying JIO-PLAY update...";
   }
 };
 
-// Automatically download and stage compatible web updates in the background.
-// They are activated on the next app start, so an active slip/admin workflow is
-// never interrupted by a forced reload.
+// Background updates are staged for the next app start. Failed checks are NOT
+// cached, so a temporary network/CDN error does not block retries for 30 minutes.
 (async function jpAutoStageLatestWebUpdate() {
   var ready = await jpLiveUpdateInit;
   if (!ready || !jpIsNativePlatform || !jpLiveUpdateReady || !jpLiveUpdatePlugin) return;
   try {
-    var lastCheck = 0;
-    try { lastCheck = Number(localStorage.getItem("jio_play_ota_check_at_v1") || 0); } catch (e) {}
-    if (lastCheck && Date.now() - lastCheck < 30 * 60 * 1000) return;
-    try { localStorage.setItem("jio_play_ota_check_at_v1", String(Date.now())); } catch (e) {}
-    var response = await fetch("https://api.github.com/repos/golddy070/JIO-PLAY-V2/releases/latest", {
-      headers: { "Accept": "application/vnd.github+json" }, cache: "no-store"
-    });
-    if (!response.ok) return;
-    var release = await response.json();
-    var asset = (release.assets || []).find(function(item){ return item.name === "JIO-PLAY-web.zip"; });
-    var compatibility = String(release.body || "").match(/Native compatibility:\s*(\d+)/i);
-    var bundleId = String(release.tag_name || "");
-    if (!asset || !/^jio-play-[0-9]+$/.test(bundleId) || !compatibility) return;
-    if (Number(compatibility[1]) !== Number(window.JIO_PLAY_NATIVE_COMPATIBILITY || 0)) return;
-    if (bundleId === String(window.JIO_PLAY_BUILD_ID || "")) return;
-    var downloaded = await jpLiveUpdatePlugin.getBundles();
-    var known = downloaded && Array.isArray(downloaded.bundleIds) ? downloaded.bundleIds : [];
-    if (known.indexOf(bundleId) < 0) {
-      await jpLiveUpdatePlugin.downloadBundle({ url: asset.browser_download_url, bundleId: bundleId, artifactType: "zip" });
-    }
-    await jpLiveUpdatePlugin.setNextBundle({ bundleId: bundleId });
+    var lastSuccess = 0;
+    try { lastSuccess = Number(localStorage.getItem("jio_play_ota_check_at_v2") || 0); } catch (e) {}
+    if (lastSuccess && Date.now() - lastSuccess < 30 * 60 * 1000) return;
+    var result = await jpPrepareLatestUpdate();
+    try { localStorage.setItem("jio_play_ota_check_at_v2", String(Date.now())); } catch (e) {}
     var status = document.getElementById("updateAppMsg");
-    if (status) status.textContent = "A compatible update is ready. It will apply the next time JIO-PLAY starts.";
+    if (status && result.staged) {
+      status.textContent = "Update " + result.bundleId + " is ready. Restart JIO-PLAY to apply it.";
+    }
   } catch (e) {
     console.warn("JIO-PLAY automatic web update check failed", e);
+    // Leave the success timestamp untouched so the next app launch can retry.
   }
-})();
+})();;
 
 var BleClient = null;
 var printerDeviceId = null, printerServiceId = null, printerCharacteristicId = null;
