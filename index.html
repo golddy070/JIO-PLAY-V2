@@ -2822,9 +2822,10 @@ hr,.line,.stat-head{border-color:#E61919!important}
     try {
       var response = await fetch(LIVE_RESULT_CALENDAR_URL + "/rest/v1/live_result_data?id=eq.1&select=data", {
         cache: "no-store",
-        headers: { apikey: LIVE_RESULT_CALENDAR_KEY, Accept: "application/json" }
+        headers: { apikey: LIVE_RESULT_CALENDAR_KEY, Accept: "application/json" },
+        signal: AbortSignal.timeout(7000)
       });
-      if (!response.ok) throw new Error("LIVE RESULT calendar unavailable");
+      if (!response.ok) throw new Error("LIVE RESULT calendar unavailable (HTTP " + response.status + ")");
       var records = await response.json();
       var published = records && records[0] && records[0].data;
       if (!published || !Array.isArray(published.markets)) throw new Error("LIVE RESULT market calendar is incomplete");
@@ -2836,10 +2837,29 @@ hr,.line,.stat-head{border-color:#E61919!important}
       });
       if (!Object.keys(next).length) throw new Error("LIVE RESULT market calendar is empty");
       liveMarketDays = next;
-      try { window.localStorage.setItem("jio_play_live_market_days_v1", JSON.stringify(next)); } catch (e) {}
+      try {
+        window.localStorage.setItem("jio_play_live_market_days_v1", JSON.stringify(next));
+        window.localStorage.setItem("jio_play_live_market_days_saved_at_v1", String(Date.now()));
+      } catch (e) {}
       return true;
     } catch (e) {
-      console.warn("Could not refresh LIVE RESULT working days", e);
+      // Use a previously verified calendar during a temporary LIVE RESULT
+      // network outage. Never invent defaults: the cached map must contain
+      // valid market names and 5/6/7-day values. User slip saves are checked
+      // again by the server against the live calendar.
+      var cached = liveMarketDays;
+      var cachedAt = 0;
+      try { cachedAt = Number(window.localStorage.getItem("jio_play_live_market_days_saved_at_v1") || 0); } catch (ignore) {}
+      var cacheValid = cached && typeof cached === "object" && Object.keys(cached).length > 0 &&
+        Object.keys(cached).every(function(name) {
+          return !!String(name || "").trim() && [5, 6, 7].includes(Number(cached[name]));
+        });
+      var cacheAge = cachedAt ? Date.now() - cachedAt : 0;
+      if (cacheValid && (!cachedAt || (cacheAge >= 0 && cacheAge <= 24 * 60 * 60 * 1000))) {
+        console.warn("LIVE RESULT calendar refresh failed; using last verified market calendar", e);
+        return true;
+      }
+      console.warn("Could not refresh LIVE RESULT working days and no recent valid cache is available", e);
       return false;
     }
   }
