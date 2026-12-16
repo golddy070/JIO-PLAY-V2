@@ -97,6 +97,7 @@ Deno.serve(async (req: Request) => {
     slideSpeed: Number(meta?.slideSpeed) || 5,
     headerLinkUrl: typeof meta?.headerLinkUrl === "string" ? meta.headerLinkUrl : "",
     marketConfig: meta?.marketConfig && typeof meta.marketConfig === "object" ? meta.marketConfig : {},
+    marketWorkingDays: meta?.marketWorkingDays && typeof meta.marketWorkingDays === "object" ? meta.marketWorkingDays : {},
     slipCounter: Number(meta?.slipCounter) || 101,
     updatedAt: Number(meta?.updatedAt) || 0,
   };
