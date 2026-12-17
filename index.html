@@ -2599,6 +2599,15 @@ hr,.line,.stat-head{border-color:#E61919!important}
         el.classList.toggle("hide", !admin || !linkSettingsPanelOpen);
         return;
       }
+      // Refresh calls applyRolePermissions after pulling cloud data. Admin-only
+      // page containers must remain hidden unless they are the selected tab.
+      // Otherwise every admin page is unhidden together after Refresh.
+      if (el.classList.contains("jp-tab-panel")) {
+        el.classList.toggle("hide", !admin || !el.classList.contains("jp-tab-active"));
+        el.setAttribute("aria-hidden", (!admin || !el.classList.contains("jp-tab-active")) ? "true" : "false");
+        el.inert = !admin || !el.classList.contains("jp-tab-active");
+        return;
+      }
       el.classList.toggle("hide", !admin);
     });
     if (!admin) {
