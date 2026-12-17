@@ -669,6 +669,11 @@ button.danger { background: linear-gradient(135deg, #f43f5e 0%, #be123c 100%); c
 .plus-val { color: #6ee7b7; font-family: "JetBrains Mono", monospace; font-weight: 800; }
 .minus-val { color: #fda4af; font-family: "JetBrains Mono", monospace; font-weight: 800; }
 .hide { display: none !important; }
+
+/* Keep the eight app pages in mutually exclusive layout slots.
+   Visibility is controlled by jp-tab-active, not only by transient hide classes. */
+#app .jp-tab-panel { display: none !important; }
+#app .jp-tab-panel.jp-tab-active { display: block !important; }
 #slip {
   background: #f8fafc;
   color: #090d16;
@@ -3887,10 +3892,18 @@ hr,.line,.stat-head{border-color:#E61919!important}
     window.scrollTo(0, 0);
     resetArm($("clr"), "Clear"); resetArm($("dreset"), "Delete Heading Data");
     var tabPanels = { 1: "desk", 2: "hist", 3: "data", 4: "sync", 5: "verifyTab", 6: "loadingTab", 7: "hisabTab", 8: "marketTab" };
-    ["desk", "hist", "data", "sync", "verifyTab", "loadingTab", "hisabTab", "marketTab"].forEach(function(id) {
-      var panel = $(id); if (panel) panel.classList.add("hide");
+    var appPanelIds = ["desk", "hist", "data", "sync", "verifyTab", "loadingTab", "hisabTab", "marketTab"];
+    appPanelIds.forEach(function(id) {
+      var panel = $(id);
+      if (!panel) return;
+      var active = id === tabPanels[n];
+      panel.classList.add("jp-tab-panel");
+      panel.classList.toggle("jp-tab-active", active);
+      panel.classList.toggle("hide", !active);
+      panel.setAttribute("aria-hidden", active ? "false" : "true");
+      panel.inert = !active;
     });
-    var activePanel = $(tabPanels[n]); if (activePanel) activePanel.classList.remove("hide");
+    var activePanel = $(tabPanels[n]);
     $("t1").className = n === 1 ? "nav-item on" : "nav-item"; $("t2").className = n === 2 ? "nav-item on" : "nav-item";
     $("t3").className = n === 3 ? "nav-item on" : "nav-item";
     if ($("t6")) $("t6").className = n === 6 ? "nav-item on admin-only" : "nav-item admin-only";
