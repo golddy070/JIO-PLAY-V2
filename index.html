@@ -4945,8 +4945,15 @@ window.JioNativeBluetooth = {
         nativePrintDiagnostic.bytesSent = Math.min(chunksSent * chunkSize, bytes.length);
         nativePrintDiagnostic.failedChunk = "None";
       }
-      nativePrintDiagnostic.stage = "Waiting for printer buffer to drain";
-      await new Promise(function(resolve) { setTimeout(resolve, 350); });
+      // GATT write completion only confirms that Android accepted the packets;
+      // it does NOT mean the thermal mechanism has finished consuming its buffer.
+      // Keep the BLE connection and print lock active for a raster-length-based
+      // drain interval so the tail of this slip cannot spill into the next slip.
+      var rasterHeight = (bytes.length > 10) ? (bytes[8] | (bytes[9] << 8)) : 0;
+      var drainWaitMs = Math.max(2500, Math.min(8000, 2000 + rasterHeight * 3));
+      nativePrintDiagnostic.stage = "Printer rendering / draining buffer (" + drainWaitMs + " ms)";
+      nativePrintDiagnostic.drainWaitMs = drainWaitMs;
+      await new Promise(function(resolve) { setTimeout(resolve, drainWaitMs); });
       if (priorityRequested) {
         try {
           await BleClient.requestConnectionPriority(printerDeviceId, 0);
