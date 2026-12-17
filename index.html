@@ -4808,23 +4808,38 @@ async function connectNativePrinter() {
         return ch.uuid + " [write=" + !!p.write + ", noResponse=" + !!p.writeWithoutResponse + "]";
       }).join("; ");
     }).join("\\n");
-    // Only the SEZNIK printer data channel is valid for printing.
-    // Never send receipt data to generic Android services such as 1800/2A00.
+    // Keep the proven Seznik channel as the first choice, then support
+    // other vendor-specific BLE printer services and writable characteristics.
+    var genericCandidates = [];
     for (var s = 0; s < services.length && !found; s++) {
       var serviceUuid = String(services[s].uuid || "").toLowerCase();
-      if (serviceUuid.indexOf("0000ff00-") !== 0) continue;
+      var standardService = /0000(1800|1801|180a|180f|1810|1811|1812|1802|1803|1804|1805)-/.test(serviceUuid);
       for (var c = 0; c < (services[s].characteristics || []).length; c++) {
         var ch = services[s].characteristics[c];
         var chUuid = String(ch.uuid || "").toLowerCase();
         var props = ch.properties || {};
-        if (chUuid.indexOf("0000ff02-") === 0 && (props.writeWithoutResponse || props.write)) {
-          found = { service: services[s].uuid, characteristic: ch.uuid, noResponse: !!props.writeWithoutResponse };
+        if (!(props.write || props.writeWithoutResponse)) continue;
+        var candidate = {
+          service: services[s].uuid,
+          characteristic: ch.uuid,
+          noResponse: !props.write && !!props.writeWithoutResponse,
+          score: (props.write ? 20 : 0) + (props.writeWithoutResponse ? 5 : 0)
+        };
+        if (serviceUuid.indexOf("0000ff00-") === 0 && chUuid.indexOf("0000ff02-") === 0) {
+          // Preserve Build 60's validated Seznik FF00/FF02 write mode.
+          candidate.noResponse = !!props.writeWithoutResponse;
+          found = candidate;
           break;
         }
+        if (!standardService) genericCandidates.push(candidate);
       }
     }
+    if (!found && genericCandidates.length) {
+      genericCandidates.sort(function(a, b) { return b.score - a.score; });
+      found = genericCandidates[0];
+    }
     if (!found) {
-      throw new Error("SEZNIK printer channel FF00/FF02 was not found after fresh service discovery. Check diagnostic channels.");
+      throw new Error("No writable vendor-specific BLE printer channel was found. Check the printer's BLE profile or use Bluetooth Classic.");
     }
     printerServiceId = found.service;
     printerCharacteristicId = found.characteristic;
