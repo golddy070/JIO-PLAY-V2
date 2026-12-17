@@ -3828,12 +3828,9 @@ hr,.line,.stat-head{border-color:#E61919!important}
 
       if (window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform() && window.JioNativeBluetooth) {
         st.textContent = "Connecting to SEZNIK printer...";
-        // Native Android BLE path must include the separate tear-off command in its payload.
-        // The prior code created finalFeed but never passed it to the native bridge.
-        var nativePayload = new Uint8Array(payload.length + finalFeed.length);
-        nativePayload.set(payload, 0);
-        nativePayload.set(finalFeed, payload.length);
-        var nativePrintInfo = await window.JioNativeBluetooth.print(nativePayload);
+        // Match MAIN exactly: send only the completed receipt raster payload.
+        // Do not append a second ESC d feed command to the raster data stream.
+        var nativePrintInfo = await window.JioNativeBluetooth.print(payload);
         // Allow the printer to finish advancing the paper before reporting completion.
         await new Promise(function(resolve) { setTimeout(resolve, 1200); });
         st.textContent = "BLE transfer finished (" + nativePrintInfo.bytesSent + " bytes).";
@@ -4766,34 +4763,12 @@ async function connectNativePrinter() {
     var bleModule = await import("https://esm.sh/@capacitor-community/bluetooth-le@6.0.1");
     BleClient = bleModule.BleClient;
   }
-  // Android BLE discovery can return an empty device list when Location Services
-  // are disabled. Check system state before opening the device picker.
-  if (window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform()) {
-    try {
-      var locationEnabled = await BleClient.isLocationEnabled();
-      if (!locationEnabled) {
-        try { await BleClient.openLocationSettings(); } catch (openLocationError) {}
-        throw new Error("Phone Location is OFF. Turn Location ON in Android settings, return to JIO PLAY, and tap Bluetooth Print again.");
-      }
-    } catch (locationCheckError) {
-      if (locationCheckError && locationCheckError.message && locationCheckError.message.indexOf("Phone Location is OFF") === 0) throw locationCheckError;
-      console.warn("Could not check Android Location state:", locationCheckError);
-    }
-    try {
-      var bluetoothEnabled = await BleClient.isEnabled();
-      if (!bluetoothEnabled) await BleClient.requestEnable();
-    } catch (bluetoothStateError) {
-      throw new Error("Could not enable Bluetooth. Turn Bluetooth ON in Android settings and try again. " + (bluetoothStateError && bluetoothStateError.message ? bluetoothStateError.message : ""));
-    }
-  }
   await BleClient.initialize();
   if (!printerDeviceId) {
     try { printerDeviceId = localStorage.getItem(printerStorageKey); } catch (e) {}
   }
   if (printerDeviceId && !printerConnected) {
     try {
-      // Clear any stale GATT session before reconnecting (helps on some Android phones).
-      try { await BleClient.disconnect(printerDeviceId); } catch (staleConnectionError) {}
       await BleClient.connect(printerDeviceId, function() {
         printerConnected = false;
         printerServiceId = null;
@@ -4802,7 +4777,6 @@ async function connectNativePrinter() {
       printerConnected = true;
     } catch (e) {
       printerDeviceId = null;
-      printerConnected = false;
       try { localStorage.removeItem(printerStorageKey); } catch (ignore) {}
     }
   }
@@ -4827,41 +4801,28 @@ async function connectNativePrinter() {
     window.JioNativeBluetoothDiagnostics = services.map(function(svc) {
       return "Service " + svc.uuid + ": " + (svc.characteristics || []).map(function(ch) {
         var p = ch.properties || {};
-        return ch.uuid + " [write=" + !!p.write + ", noResponse=" + !!p.writeWithoutResponse + "]";
+        return ch.uuid + " [write=" + !!p.write + ", noResponse=" + !!p.writeWithoutResponse + ", notify=" + !!p.notify + ", indicate=" + !!p.indicate + "]";
       }).join("; ");
     }).join("\\n");
-    // Keep the proven Seznik channel as the first choice, then support
-    // other vendor-specific BLE printer services and writable characteristics.
-    var genericCandidates = [];
+    // Only the SEZNIK printer data channel is valid for printing.
+    // Never send receipt data to generic Android services such as 1800/2A00.
     for (var s = 0; s < services.length && !found; s++) {
       var serviceUuid = String(services[s].uuid || "").toLowerCase();
-      var standardService = /0000(1800|1801|180a|180f|1810|1811|1812|1802|1803|1804|1805)-/.test(serviceUuid);
+      if (serviceUuid.indexOf("0000ff00-") !== 0) continue;
       for (var c = 0; c < (services[s].characteristics || []).length; c++) {
         var ch = services[s].characteristics[c];
         var chUuid = String(ch.uuid || "").toLowerCase();
         var props = ch.properties || {};
-        if (!(props.write || props.writeWithoutResponse)) continue;
-        var candidate = {
-          service: services[s].uuid,
-          characteristic: ch.uuid,
-          noResponse: !props.write && !!props.writeWithoutResponse,
-          score: (props.write ? 20 : 0) + (props.writeWithoutResponse ? 5 : 0)
-        };
-        if (serviceUuid.indexOf("0000ff00-") === 0 && chUuid.indexOf("0000ff02-") === 0) {
-          // Preserve Build 60's validated Seznik FF00/FF02 write mode.
-          candidate.noResponse = !props.write && !!props.writeWithoutResponse;
-          found = candidate;
+        if (chUuid.indexOf("0000ff02-") === 0 && (props.writeWithoutResponse || props.write)) {
+          // Prefer acknowledged GATT writes whenever the printer supports them.
+          // writeWithoutResponse is only a fallback because it cannot confirm peripheral receipt.
+          found = { service: services[s].uuid, characteristic: ch.uuid, noResponse: !props.write && !!props.writeWithoutResponse };
           break;
         }
-        if (!standardService) genericCandidates.push(candidate);
       }
     }
-    if (!found && genericCandidates.length) {
-      genericCandidates.sort(function(a, b) { return b.score - a.score; });
-      found = genericCandidates[0];
-    }
     if (!found) {
-      throw new Error("No writable vendor-specific BLE printer channel was found. Check the printer's BLE profile or use Bluetooth Classic.");
+      throw new Error("SEZNIK printer channel FF00/FF02 was not found after fresh service discovery. Check diagnostic channels.");
     }
     printerServiceId = found.service;
     printerCharacteristicId = found.characteristic;
