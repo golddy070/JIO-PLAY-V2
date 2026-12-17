@@ -1,0 +1,21 @@
+{
+  "name": "@jioplay/printer-transport",
+  "version": "1.0.0",
+  "description": "Native Bluetooth Classic SPP transport for JIO PLAY thermal printers",
+  "type": "module",
+  "main": "index.js",
+  "types": "index.d.ts",
+  "files": [
+    "android",
+    "index.js",
+    "index.d.ts"
+  ],
+  "peerDependencies": {
+    "@capacitor/core": ">=6.0.0"
+  },
+  "capacitor": {
+    "android": {
+      "src": "android"
+    }
+  }
+}
