@@ -3785,6 +3785,7 @@ hr,.line,.stat-head{border-color:#E61919!important}
       var r = renderSlipBitmap384(curSlip, 175);
       var header = new Uint8Array([0x1d, 0x76, 0x30, 0x00, r.widthBytes & 0xff, (r.widthBytes >> 8) & 0xff, r.height & 0xff, (r.height >> 8) & 0xff]);
       // Feed a little paper after the raster image, then issue an explicit ESC/POS feed.
+      // Final Bluetooth drain delay is applied before reporting completion.
       // This makes the final printed line clear the cutter/exit on compact thermal printers.
       var footer = new Uint8Array(20).fill(0x0a);
       var finalFeed = new Uint8Array([0x1b, 0x64, 0x05]); // ESC d 5 = feed five lines
