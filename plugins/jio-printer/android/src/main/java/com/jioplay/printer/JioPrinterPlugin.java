@@ -7,6 +7,8 @@ import android.bluetooth.BluetoothDevice;
 import android.bluetooth.BluetoothSocket;
 import android.content.pm.PackageManager;
 import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
 import android.util.Base64;
 
 import com.getcapacitor.JSArray;
@@ -111,7 +113,7 @@ public class JioPrinterPlugin extends Plugin {
                 String name = safeName(devices.get(i));
                 labels[i] = name + "  (" + devices.get(i).getAddress() + ")";
             }
-            getActivity().runOnUiThread(() -> new AlertDialog.Builder(getActivity())
+            new Handler(Looper.getMainLooper()).post(() -> new AlertDialog.Builder(getContext())
                 .setTitle("Choose Bluetooth Classic printer")
                 .setItems(labels, (dialog, which) -> {
                     BluetoothDevice selected = devices.get(which);
@@ -229,10 +231,10 @@ public class JioPrinterPlugin extends Plugin {
                 result.put("deviceName", safeName(device));
                 result.put("bytesSent", payload.length);
                 result.put("chunksSent", chunks);
-                getActivity().runOnUiThread(() -> call.resolve(result));
+                new Handler(Looper.getMainLooper()).post(() -> call.resolve(result));
             } catch (Exception e) {
                 String message = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
-                getActivity().runOnUiThread(() -> call.reject("Bluetooth Classic print failed: " + message, e));
+                new Handler(Looper.getMainLooper()).post(() -> call.reject("Bluetooth Classic print failed: " + message, e));
             } finally {
                 closeQuietly(socket);
             }
