@@ -229,14 +229,31 @@ public class JioPrinterPlugin extends Plugin {
                 }
                 output.flush();
 
-                // Separate final paper-feed push, sent only after the receipt body is fully written.
+                // A successful RFCOMM write/flush means Android handed off the bytes;
+                // it does not mean the thermal printer has finished rendering the raster.
+                // Read GS v 0 raster height from the ESC/POS payload (ESC @ is bytes 0-1,
+                // GS v 0 header starts at byte 2; height is little-endian at bytes 8-9).
+                int rasterHeight = 0;
+                if (payload.length >= 10 &&
+                    (payload[2] & 0xFF) == 0x1D &&
+                    (payload[3] & 0xFF) == 0x76 &&
+                    (payload[4] & 0xFF) == 0x30) {
+                    rasterHeight = (payload[8] & 0xFF) | ((payload[9] & 0xFF) << 8);
+                }
+                // Wait for the printer to consume the full raster before issuing feed.
+                // Bound the wait so unusually long slips do not hold the print lock forever.
+                long rasterDrainMs = Math.max(2000L, Math.min(10000L, 1500L + (long) rasterHeight * 4L));
+                Thread.sleep(rasterDrainMs);
+
+                // Send the small tear-off feed as its own write, after raster processing.
                 if (finalFeed.length > 0) {
-                    Thread.sleep(250);
                     output.write(finalFeed);
                     output.flush();
+                    // Keep RFCOMM open long enough for the feed motor to advance the paper.
+                    Thread.sleep(1500);
+                } else {
+                    Thread.sleep(300);
                 }
-                // Keep RFCOMM open while the printer physically advances paper to the tear-off edge.
-                Thread.sleep(1200);
 
                 JSObject result = new JSObject();
                 result.put("transport", "bluetooth-classic");
