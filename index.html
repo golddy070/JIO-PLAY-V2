@@ -3736,8 +3736,20 @@ hr,.line,.stat-head{border-color:#E61919!important}
   function renderSlipBitmap384(s, lumThreshold) {
     var W = 384, pad = 16, sid = ensureSlipId(s), sums = s.partTotals || computeFiveTotals(s.rows), activeParts = [];
     CATS.forEach(function(name, idx) { if (sums[idx]) activeParts.push({ name: name, val: sums[idx] }); });
-    var canvas = document.createElement("canvas"); canvas.width = W; canvas.height = 1200;
-    var ctx = canvas.getContext("2d"); ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, W, canvas.height); ctx.fillStyle = "#000000"; ctx.textBaseline = "top";
+    // Size the canvas for the complete slip before drawing. A fixed 1200px
+    // canvas clips long slips; getImageData() beyond its bounds returns
+    // transparent-black pixels, which were being converted into a solid
+    // black block by the thermal thresholding loop.
+    var estimatedHeight = 256 + (s.rows.length * 29) +
+      (activeParts.length * 27) + (String(WARN).length * 27) + 128;
+    var canvas = document.createElement("canvas");
+    canvas.width = W;
+    canvas.height = Math.max(1200, Math.ceil(estimatedHeight));
+    if (canvas.height > 65535) throw new Error("Slip is too long for one ESC/POS raster image. Please split the slip before printing.");
+    var ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("Could not create the slip print canvas.");
+    ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, W, canvas.height);
+    ctx.fillStyle = "#000000"; ctx.textBaseline = "top";
     var y = 10;
     ctx.font = "900 28px sans-serif"; ctx.textAlign = "center"; ctx.fillText("JIO PLAY", W / 2, y); y += 36;
     ctx.font = "bold 18px monospace"; ctx.textAlign = "right"; ctx.fillText(stamp(s.t), W - pad, y); y += 28;
@@ -3764,7 +3776,11 @@ hr,.line,.stat-head{border-color:#E61919!important}
       for (var col = 0; col < W; col++) {
         var idx = (row * W + col) * 4;
         var lum = 0.299 * imgData[idx] + 0.587 * imgData[idx + 1] + 0.114 * imgData[idx + 2];
-        if (lum < lumThreshold) bitmap[row * bytesPerRow + (col >> 3)] |= (0x80 >> (col & 7));
+        // Ignore transparent pixels defensively; they must never become
+        // black thermal dots if a future layout exceeds the allocated canvas.
+        if (imgData[idx + 3] > 0 && lum < lumThreshold) {
+          bitmap[row * bytesPerRow + (col >> 3)] |= (0x80 >> (col & 7));
+        }
       }
     }
     return { bitmap: bitmap, widthBytes: bytesPerRow, height: finalH };
