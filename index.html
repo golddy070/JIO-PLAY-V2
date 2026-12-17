@@ -3792,7 +3792,7 @@ hr,.line,.stat-head{border-color:#E61919!important}
     var st = $("btStatus");
     isPrinting = true; $("btPrint").disabled = true;
     try {
-      var r = renderSlipBitmap384(curSlip, 175);
+      var r = renderSlipBitmap384(curSlip, 140);
       var header = new Uint8Array([0x1d, 0x76, 0x30, 0x00, r.widthBytes & 0xff, (r.widthBytes >> 8) & 0xff, r.height & 0xff, (r.height >> 8) & 0xff]);
       // Keep a modest blank footer, then send a separate final paper-feed push after the receipt.
       var footer = new Uint8Array(20).fill(0x0a);
@@ -4874,7 +4874,7 @@ window.JioNativeBluetooth = {
   getLastDiagnostic: function() { return nativePrintDiagnostic; },
   print: async function(buffer) {
     var bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
-    var chunksSent = 0, chunkSize = 20, currentChunk = 0, negotiatedMtu = null, priorityRequested = false;
+    var chunksSent = 0, chunkSize = 75, currentChunk = 0, negotiatedMtu = null, priorityRequested = false;
     nativePrintDiagnostic = {
       status: "Starting",
       stage: "Connecting to printer",
@@ -4916,14 +4916,7 @@ window.JioNativeBluetooth = {
       } catch (mtuError) {
         nativePrintDiagnostic.negotiatedMtu = "Unavailable: " + (mtuError && mtuError.message ? mtuError.message : String(mtuError));
       }
-      // ATT payload is MTU - 3. Use acknowledged writes whenever the
-      // characteristic supports them; no-response writes need conservative pacing.
-      var mtuValue = Number(negotiatedMtu);
-      if (!printerUsesNoResponse && isFinite(mtuValue) && mtuValue > 23) {
-        chunkSize = Math.max(20, Math.min(180, mtuValue - 3));
-      } else {
-        chunkSize = 20;
-      }
+      // Match MAIN's proven Seznik BLE transfer settings: fixed 75-byte chunks.
       nativePrintDiagnostic.chunkSize = chunkSize;
       for (var i = 0; i < bytes.length; i += chunkSize) {
         currentChunk = Math.floor(i / chunkSize) + 1;
@@ -4934,11 +4927,11 @@ window.JioNativeBluetooth = {
         if (printerUsesNoResponse) {
           // No printer-side acknowledgement: small packets and conservative pacing.
           await BleClient.writeWithoutResponse(printerDeviceId, printerServiceId, printerCharacteristicId, view);
-          await new Promise(function(resolve) { setTimeout(resolve, 25); });
+          await new Promise(function(resolve) { setTimeout(resolve, 12); });
         } else {
           // Await each GATT response before sending the next packet.
           await BleClient.write(printerDeviceId, printerServiceId, printerCharacteristicId, view);
-          await new Promise(function(resolve) { setTimeout(resolve, 8); });
+          await new Promise(function(resolve) { setTimeout(resolve, 12); });
         }
         chunksSent++;
         nativePrintDiagnostic.chunksSent = chunksSent;
