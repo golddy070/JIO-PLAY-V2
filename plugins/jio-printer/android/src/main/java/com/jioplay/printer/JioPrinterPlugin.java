@@ -224,6 +224,8 @@ public class JioPrinterPlugin extends Plugin {
                     if (delayMs > 0 && offset + count < payload.length) Thread.sleep(delayMs);
                 }
                 output.flush();
+                // Give the printer time to consume the final feed bytes before closing RFCOMM.
+                Thread.sleep(500);
 
                 JSObject result = new JSObject();
                 result.put("transport", "bluetooth-classic");
