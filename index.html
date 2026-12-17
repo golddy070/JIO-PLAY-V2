@@ -3828,14 +3828,9 @@ hr,.line,.stat-head{border-color:#E61919!important}
 
       if (window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform() && window.JioNativeBluetooth) {
         st.textContent = "Connecting to SEZNIK printer...";
-        // Send the complete receipt first, then the separate tear-off feed command.
-        // Three standard LF bytes provide a small final tear-off feed after the receipt body.
-        var nativePayload = new Uint8Array(payload.length + finalFeed.length);
-        nativePayload.set(payload, 0);
-        nativePayload.set(finalFeed, payload.length);
-        var nativePrintInfo = await window.JioNativeBluetooth.print(nativePayload);
-        // Keep the print job open while the printer physically advances the extra paper.
-        await new Promise(function(resolve) { setTimeout(resolve, 1200); });
+        // Send the receipt first. The native BLE sender waits for the raster buffer to drain,
+        // then sends finalFeed as a separate GATT write so the printer can process the feed command.
+        var nativePrintInfo = await window.JioNativeBluetooth.print(payload, finalFeed);
         st.textContent = "BLE transfer finished (" + nativePrintInfo.bytesSent + " bytes).";
         alert("JIO PLAY V2 Bluetooth diagnostic\\n\\nSelected service: " + nativePrintInfo.service +
           "\\nSelected characteristic: " + nativePrintInfo.characteristic +
@@ -4836,7 +4831,7 @@ async function connectNativePrinter() {
 var nativePrintDiagnostic = {};
 window.JioNativeBluetooth = {
   getLastDiagnostic: function() { return nativePrintDiagnostic; },
-  print: async function(buffer) {
+  print: async function(buffer, finalFeed) {
     var bytes = buffer instanceof Uint8Array ? buffer : new Uint8Array(buffer);
     var chunksSent = 0, chunkSize = 75, currentChunk = 0, negotiatedMtu = null, priorityRequested = false;
     nativePrintDiagnostic = {
@@ -4911,6 +4906,22 @@ window.JioNativeBluetooth = {
       nativePrintDiagnostic.stage = "Printer rendering / draining buffer (" + drainWaitMs + " ms)";
       nativePrintDiagnostic.drainWaitMs = drainWaitMs;
       await new Promise(function(resolve) { setTimeout(resolve, drainWaitMs); });
+
+      // Only after the raster job has drained, send the tear-off LF bytes as a
+      // separate BLE write. Appending them to the raster payload can be ignored
+      // by printer firmware while it is still consuming GS v 0 bitmap data.
+      var feedBytes = finalFeed ? (finalFeed instanceof Uint8Array ? finalFeed : new Uint8Array(finalFeed)) : new Uint8Array(0);
+      if (feedBytes.length > 0) {
+        var feedView = new DataView(feedBytes.buffer, feedBytes.byteOffset, feedBytes.byteLength);
+        nativePrintDiagnostic.stage = "Sending final paper-feed command";
+        if (printerUsesNoResponse) {
+          await BleClient.writeWithoutResponse(printerDeviceId, printerServiceId, printerCharacteristicId, feedView);
+        } else {
+          await BleClient.write(printerDeviceId, printerServiceId, printerCharacteristicId, feedView);
+        }
+        nativePrintDiagnostic.finalFeedBytesSent = feedBytes.length;
+        await new Promise(function(resolve) { setTimeout(resolve, 300); });
+      }
       if (priorityRequested) {
         try {
           await BleClient.requestConnectionPriority(printerDeviceId, 0);
