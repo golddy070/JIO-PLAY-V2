@@ -4902,8 +4902,7 @@ window.JioNativeBluetooth = {
       nativePrintDiagnostic.writeMode = printerUsesNoResponse ? "writeWithoutResponse" : "write";
       nativePrintDiagnostic.diagnostics = window.JioNativeBluetoothDiagnostics || "Not available";
       // Ask Android for a low-latency connection during the print transfer.
-      // Use the validated 75-byte BLE chunk size.
-      // Keep BLE writes within the validated printer-compatible chunk size.
+      // Chunk sizing is selected from the negotiated MTU below.
       try {
         await BleClient.requestConnectionPriority(printerDeviceId, 1);
         priorityRequested = true;
