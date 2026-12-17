@@ -1,9 +1,9 @@
-name: Printer Audit Build 62
+name: Printer Audit Build 63
 
 on:
   push:
     branches:
-      - audit/ble-flow-control-build61
+      - audit/universal-printer-classic-ble
     paths:
       - "index.html"
       - "package.json"
@@ -81,10 +81,10 @@ jobs:
         working-directory: android
         run: ./gradlew assembleDebug
 
-      - name: Upload Build 62 audit APK
+      - name: Upload Build 63 universal printer audit APK
         uses: actions/upload-artifact@v4
         with:
-          name: JIO-PLAY-Build-62-Printer-Audit
+          name: JIO-PLAY-Build-63-Universal-Printer-Audit
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
