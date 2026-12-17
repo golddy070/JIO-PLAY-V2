@@ -3796,7 +3796,7 @@ hr,.line,.stat-head{border-color:#E61919!important}
       var header = new Uint8Array([0x1d, 0x76, 0x30, 0x00, r.widthBytes & 0xff, (r.widthBytes >> 8) & 0xff, r.height & 0xff, (r.height >> 8) & 0xff]);
       // Keep a modest blank footer, then send a separate final paper-feed push after the receipt.
       var footer = new Uint8Array(20).fill(0x0a);
-      var finalFeed = new Uint8Array([0x0a, 0x0a, 0x0a]); // 3 standard LF lines ~= 1 cm extra tear-off feed
+      var finalFeed = new Uint8Array([0x0a, 0x0a, 0x0a, 0x0a, 0x0a]); // 5 standard LF lines for a little more tear-off clearance
       var payload = new Uint8Array(header.length + r.bitmap.length + footer.length + 2);
       payload.set([0x1b, 0x40], 0); payload.set(header, 2); payload.set(r.bitmap, header.length + 2);
       payload.set(footer, header.length + 2 + r.bitmap.length);
