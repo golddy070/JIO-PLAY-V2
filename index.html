@@ -3829,7 +3829,7 @@ hr,.line,.stat-head{border-color:#E61919!important}
       if (window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform() && window.JioNativeBluetooth) {
         st.textContent = "Connecting to SEZNIK printer...";
         // Send the complete receipt first, then the separate tear-off feed command.
-        // ESC d 15 advances extra paper so the warning/footer clear the tear edge.
+        // Three standard LF bytes provide a small final tear-off feed after the receipt body.
         var nativePayload = new Uint8Array(payload.length + finalFeed.length);
         nativePayload.set(payload, 0);
         nativePayload.set(finalFeed, payload.length);
