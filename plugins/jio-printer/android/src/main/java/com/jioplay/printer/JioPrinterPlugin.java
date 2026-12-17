@@ -177,7 +177,7 @@ public class JioPrinterPlugin extends Plugin {
                 BluetoothAdapter adapter = BluetoothAdapter.getDefaultAdapter();
                 if (adapter == null) throw new IllegalStateException("Bluetooth is not supported.");
                 if (!adapter.isEnabled()) throw new IllegalStateException("Turn Bluetooth ON and try again.");
-                adapter.cancelDiscovery();
+                // This transport only uses already-paired devices; no discovery scan is started.
 
                 BluetoothDevice device = adapter.getRemoteDevice(deviceId);
                 Exception lastError = null;
