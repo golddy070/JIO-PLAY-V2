@@ -2021,8 +2021,12 @@ hr,.line,.stat-head{border-color:#E61919!important}
     <div style="font-family:'Outfit',sans-serif;font-size:12px;font-weight:800;letter-spacing:0.06em;color:#67e8f9;margin-bottom:5px">
       CONTINUOUS DIRECT BLUETOOTH PRINT (SEZNIK 58mm)
     </div>
-    <div class="row" style="margin:4px 0">
-      <button type="button" id="btPrint" class="btn-bt">Bluetooth Print (GS v 0)</button>
+    <div class="row" style="margin:4px 0;align-items:center">
+      <select id="btTransportMode" aria-label="Bluetooth printer connection type" onchange="try{localStorage.setItem('jio_play_printer_transport',this.value)}catch(e){}" style="flex:0 0 145px;min-width:120px;padding:9px;border-radius:9px">
+        <option value="classic" selected>Bluetooth Classic</option>
+        <option value="ble">BLE printer</option>
+      </select>
+      <button type="button" id="btPrint" class="btn-bt" style="flex:1">Bluetooth Print</button>
     </div>
     <div class="bt-status" id="btStatus">Ready. Streams complete slip continuously without mid-slip pauses.</div>
   </div>
@@ -3717,6 +3721,18 @@ hr,.line,.stat-head{border-color:#E61919!important}
   }
 
   var btDevice = null, btChar = null, isPrinting = false;
+  function printerBytesToBase64(bytes) {
+    var binary = "";
+    for (var i = 0; i < bytes.length; i += 0x8000) {
+      binary += String.fromCharCode.apply(null, bytes.subarray(i, Math.min(i + 0x8000, bytes.length)));
+    }
+    return btoa(binary);
+  }
+  function getJioClassicPrinterPlugin() {
+    var plugins = window.Capacitor && window.Capacitor.Plugins;
+    if (plugins && plugins.JioPrinter) return plugins.JioPrinter;
+    throw new Error("Bluetooth Classic driver is unavailable. Install the latest JIO PLAY audit APK.");
+  }
   function renderSlipBitmap384(s, lumThreshold) {
     var W = 384, pad = 16, sid = ensureSlipId(s), sums = s.partTotals || computeFiveTotals(s.rows), activeParts = [];
     CATS.forEach(function(name, idx) { if (sums[idx]) activeParts.push({ name: name, val: sums[idx] }); });
@@ -3768,8 +3784,34 @@ hr,.line,.stat-head{border-color:#E61919!important}
     try {
       var r = renderSlipBitmap384(curSlip, 140); // Reduced thermal density to lower print-head load; keep native 384-dot width.
       var header = new Uint8Array([0x1d, 0x76, 0x30, 0x00, r.widthBytes & 0xff, (r.widthBytes >> 8) & 0xff, r.height & 0xff, (r.height >> 8) & 0xff]);
-      var footer = new Uint8Array(20).fill(0x0a), payload = new Uint8Array(header.length + r.bitmap.length + footer.length + 2);
+      var footer = new Uint8Array(20).fill(0x0a);
+      var finalFeed = new Uint8Array([0x1b, 0x4a, 80]); // ESC J 80: tested 80-dot tear-off feed.
+      var payload = new Uint8Array(header.length + r.bitmap.length + footer.length + 2);
       payload.set([0x1b, 0x40], 0); payload.set(header, 2); payload.set(r.bitmap, header.length + 2); payload.set(footer, header.length + 2 + r.bitmap.length);
+      var transportMode = $("btTransportMode") ? $("btTransportMode").value : "classic";
+      if (transportMode === "classic") {
+        st.textContent = "Selecting paired Bluetooth Classic printer...";
+        var classicPrinter = getJioClassicPrinterPlugin();
+        var savedClassicId = "";
+        try { savedClassicId = localStorage.getItem("jio_play_classic_printer_id_v1") || ""; } catch (e) {}
+        var pairedResult = await classicPrinter.getPairedDevices();
+        var pairedDevices = pairedResult && pairedResult.devices ? pairedResult.devices : [];
+        var selectedClassic = pairedDevices.find(function(device) { return device.id === savedClassicId; });
+        if (!selectedClassic) {
+          selectedClassic = await classicPrinter.pickPairedPrinter();
+          try { localStorage.setItem("jio_play_classic_printer_id_v1", selectedClassic.id); } catch (e) {}
+        }
+        st.textContent = "Sending slip over Bluetooth Classic...";
+        var classicResult = await classicPrinter.printClassic({
+          deviceId: selectedClassic.id,
+          payloadBase64: printerBytesToBase64(payload),
+          finalFeedBase64: printerBytesToBase64(finalFeed),
+          chunkSize: 256,
+          delayMs: 3
+        });
+        st.textContent = "Bluetooth Classic print complete ✓ (" + classicResult.bytesSent + " bytes)";
+        return;
+      }
 
       if (window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform() && window.JioNativeBluetooth) {
         st.textContent = "Connecting to SEZNIK printer...";
@@ -4172,7 +4214,10 @@ hr,.line,.stat-head{border-color:#E61919!important}
     catch (err) { msg.textContent = "Cloud pull failed: " + (err && err.message ? err.message : "Unknown error"); }
     finally { btn.disabled = false; }
   };
-  $("btPrint").onclick = directBluetoothPrint; $("print").onclick = function() { window.print(); };
+  if ($("btTransportMode")) {
+    try { $("btTransportMode").value = localStorage.getItem("jio_play_printer_transport") || "classic"; } catch (e) { $("btTransportMode").value = "classic"; }
+  }
+    $("btPrint").onclick = directBluetoothPrint; $("print").onclick = function() { window.print(); };
   $("copy").onclick = function() { if (curSlip) copyTextReliable(formatSlipText(curSlip), this, "Copy Slip"); };
   $("shareBtn").onclick = async function() {
     if (!curSlip) return;

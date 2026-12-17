@@ -11,6 +11,7 @@ on:
       - "package-lock.json"
       - "capacitor.config.json"
       - "scripts/generate-android-icons.py"
+      - "plugins/**"
       - ".github/workflows/jio-play-release.yml"
 
 permissions:
