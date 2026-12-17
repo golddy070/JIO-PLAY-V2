@@ -3828,8 +3828,13 @@ hr,.line,.stat-head{border-color:#E61919!important}
 
       if (window.Capacitor && window.Capacitor.isNativePlatform && window.Capacitor.isNativePlatform() && window.JioNativeBluetooth) {
         st.textContent = "Connecting to SEZNIK printer...";
-        var nativePrintInfo = await window.JioNativeBluetooth.print(payload);
-        // Native BLE bridge sends the feed command as the final bytes of the same print job.
+        // Native Android BLE path must include the separate tear-off command in its payload.
+        // The prior code created finalFeed but never passed it to the native bridge.
+        var nativePayload = new Uint8Array(payload.length + finalFeed.length);
+        nativePayload.set(payload, 0);
+        nativePayload.set(finalFeed, payload.length);
+        var nativePrintInfo = await window.JioNativeBluetooth.print(nativePayload);
+        // Allow the printer to finish advancing the paper before reporting completion.
         await new Promise(function(resolve) { setTimeout(resolve, 1200); });
         st.textContent = "BLE transfer finished (" + nativePrintInfo.bytesSent + " bytes).";
         alert("JIO PLAY V2 Bluetooth diagnostic\\n\\nSelected service: " + nativePrintInfo.service +
