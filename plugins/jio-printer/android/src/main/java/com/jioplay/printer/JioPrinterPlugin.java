@@ -163,8 +163,12 @@ public class JioPrinterPlugin extends Plugin {
         }
 
         final byte[] payload;
+        final byte[] finalFeed;
         try {
             payload = Base64.decode(encoded, Base64.DEFAULT);
+            String finalFeedEncoded = call.getString("finalFeedBase64");
+            finalFeed = (finalFeedEncoded == null || finalFeedEncoded.isEmpty())
+                ? new byte[0] : Base64.decode(finalFeedEncoded, Base64.DEFAULT);
         } catch (IllegalArgumentException e) {
             call.reject("Print data could not be decoded.", e);
             return;
@@ -224,14 +228,21 @@ public class JioPrinterPlugin extends Plugin {
                     if (delayMs > 0 && offset + count < payload.length) Thread.sleep(delayMs);
                 }
                 output.flush();
-                // Give the printer time to consume the final feed bytes before closing RFCOMM.
-                Thread.sleep(500);
+
+                // Separate final paper-feed push, sent only after the receipt body is fully written.
+                if (finalFeed.length > 0) {
+                    Thread.sleep(250);
+                    output.write(finalFeed);
+                    output.flush();
+                }
+                // Keep RFCOMM open while the printer physically advances paper to the tear-off edge.
+                Thread.sleep(1200);
 
                 JSObject result = new JSObject();
                 result.put("transport", "bluetooth-classic");
                 result.put("deviceId", deviceId);
                 result.put("deviceName", safeName(device));
-                result.put("bytesSent", payload.length);
+                result.put("bytesSent", payload.length + finalFeed.length);
                 result.put("chunksSent", chunks);
                 new Handler(Looper.getMainLooper()).post(() -> call.resolve(result));
             } catch (Exception e) {
