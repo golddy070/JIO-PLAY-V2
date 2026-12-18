@@ -2588,7 +2588,7 @@ hr,.line,.stat-head{border-color:#E61919!important}
       }
       if (isAdmin() && !marketCalendarSyncedThisSession) {
         var calendarSync = await refreshLiveMarketDays(true);
-        if (calendarSync.ok) {
+        if (calendarSync.ok && calendarSync.remote) {
           var cloudMeta = data && (data.meta || data);
           var cloudCalendarValid = cloudMeta && isValidMarketDaysMap(cloudMeta.marketWorkingDays);
           if (calendarSync.changed || !cloudCalendarValid) {
@@ -2937,10 +2937,10 @@ hr,.line,.stat-head{border-color:#E61919!important}
         window.localStorage.setItem("jio_play_live_market_days_v1", JSON.stringify(next));
         window.localStorage.setItem("jio_play_live_market_days_saved_at_v1", String(Date.now()));
       } catch (e) {}
-      return { ok: true, changed: changed };
+      return { ok: true, changed: changed, remote: true };
     } catch (e) {
       console.warn("LIVE RESULT calendar sync failed; retaining JIO PLAY saved calendar", e);
-      return { ok: isValidMarketDaysMap(liveMarketDays), changed: false };
+      return { ok: isValidMarketDaysMap(liveMarketDays), changed: false, remote: false };
     }
   }
   try {
@@ -4271,7 +4271,7 @@ hr,.line,.stat-head{border-color:#E61919!important}
     btn.disabled = true; msg.textContent = "Fetching LIVE RESULT working-day settings...";
     try {
       var sync = await refreshLiveMarketDays(true);
-      if (!sync.ok || !isValidMarketDaysMap(liveMarketDays)) throw new Error("LIVE RESULT calendar could not be fetched. Check connection and try again.");
+      if (!sync.ok || !sync.remote || !isValidMarketDaysMap(liveMarketDays)) throw new Error("LIVE RESULT calendar could not be fetched. Check connection and try again.");
       msg.textContent = "Saving calendar to JIO PLAY cloud...";
       var saved = await pushMetaToSupabase();
       if (!saved) throw new Error("JIO PLAY cloud save failed. Check Supabase permissions and try again.");
