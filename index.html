@@ -3678,6 +3678,14 @@ hr,.line,.stat-head{border-color:#E61919!important}
         return '<div class="hisab-user-card"><button type="button" class="hisab-line-item hisab-user-toggle" data-hisab-user="' + esc(uStat.uid) + '" aria-expanded="' + (expanded ? "true" : "false") + '"><span><b>' + esc(uStat.uid) + '</b><br><small>Collection: ' + esc(uStat.play) + ' · Payout: ' + esc(uStat.payout) + (uStat.commission > 0 ? " · Commission (" + esc(uStat.commissionPercent) + "%): " + esc(uStat.commission) : "") + '</small><small class="hisab-tap-hint">' + (expanded ? "Tap to close ▲" : "Tap to view market-wise breakdown ▼") + '</small></span><span class="' + (isPos ? "plus-val" : "minus-val") + '">' + esc(Math.abs(uStat.netAdmin) + (isPos ? "+" : "-")) + '</span></button>' + detail + '</div>';
       }).join("") : '<div class="bt-status">No entries for this Hisab day.</div>';
     }
+    var hisabRoot = $("hisabUserBreakdown");
+    if (hisabRoot) hisabRoot.onclick = function(e) {
+      var userButton = e.target.closest("[data-hisab-user]");
+      if (!userButton || !isAdmin()) return;
+      var clickedUid = userButton.getAttribute("data-hisab-user") || "";
+      selectedHisabUserId = selectedHisabUserId === clickedUid ? "" : clickedUid;
+      renderHisabTab();
+    };
   }
 
   function renderMarketTab() {
