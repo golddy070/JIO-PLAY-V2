@@ -2896,6 +2896,16 @@ hr,.line,.stat-head{border-color:#E61919!important}
   }
   var LIVE_RESULT_CALENDAR_URL = "https://mazmpqbenduljkklkstm.supabase.co";
   var LIVE_RESULT_CALENDAR_KEY = "sb_publishable_G4erXVdOECXxkCI6JpJvyQ_WSAq7aTX";
+  var liveResultCalendarClient = null;
+  try {
+    if (window.supabase && window.supabase.createClient) {
+      liveResultCalendarClient = window.supabase.createClient(LIVE_RESULT_CALENDAR_URL, LIVE_RESULT_CALENDAR_KEY, {
+        auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false }
+      });
+    }
+  } catch (calendarClientError) {
+    console.warn("LIVE RESULT calendar client initialization failed", calendarClientError);
+  }
   function isMarketWorkingOnDay(marketName, timestampMs) {
     if (!liveMarketDays) return false;
     var count = liveMarketDays[String(marketName || "").trim().toUpperCase()];
@@ -2911,36 +2921,43 @@ hr,.line,.stat-head{border-color:#E61919!important}
       });
   }
   async function refreshLiveMarketDays(forceRemote) {
-    // The LIVE RESULT calendar is synchronized by Admin, then stored in JIO PLAY.
-    // Slip generation and regular-user sessions only consume the saved copy.
-    if (!forceRemote || !isAdmin()) return isValidMarketDaysMap(liveMarketDays);
+    // Admin reads the authoritative LIVE RESULT calendar using the Supabase SDK,
+    // then persists a validated snapshot in JIO PLAY cloud state.
+    if (!forceRemote || !isAdmin()) return { ok: isValidMarketDaysMap(liveMarketDays), changed: false, remote: false };
     try {
-      var response = await fetch(LIVE_RESULT_CALENDAR_URL + "/rest/v1/live_result_data?id=eq.1&select=data", {
-        cache: "no-store",
-        headers: { apikey: LIVE_RESULT_CALENDAR_KEY, Accept: "application/json" },
-        signal: AbortSignal.timeout(7000)
-      });
-      if (!response.ok) throw new Error("LIVE RESULT calendar unavailable (HTTP " + response.status + ")");
-      var records = await response.json();
-      var published = records && records[0] && records[0].data;
-      if (!published || !Array.isArray(published.markets)) throw new Error("LIVE RESULT market calendar is incomplete");
+      if (!liveResultCalendarClient) throw new Error("LIVE RESULT calendar connection could not initialize. Reload the app and try again.");
+      var result = await liveResultCalendarClient.from("live_result_data").select("data").eq("id", 1).maybeSingle();
+      if (result.error) throw new Error("LIVE RESULT read failed: " + result.error.message);
+      var published = result.data && result.data.data;
+      if (!published || !Array.isArray(published.markets)) throw new Error("LIVE RESULT returned no published market list.");
       var next = {};
+      var invalidMarkets = [];
       published.markets.forEach(function(market) {
         if (!market || !market.name) return;
+        var name = String(market.name).trim().toUpperCase();
         var days = Number(market.daysPerWeek);
-        if ([5, 6, 7].includes(days)) next[String(market.name).trim().toUpperCase()] = days;
+        if (![5, 6, 7].includes(days)) {
+          invalidMarkets.push(name || "Unnamed market");
+          return;
+        }
+        next[name] = days;
       });
-      if (!isValidMarketDaysMap(next)) throw new Error("LIVE RESULT market calendar is empty or invalid");
+      if (!isValidMarketDaysMap(next)) throw new Error("LIVE RESULT market calendar is empty or contains invalid working-day values.");
+      if (invalidMarkets.length) throw new Error("Invalid days-per-week setting for: " + invalidMarkets.join(", "));
+      var missingHeads = heads.filter(function(name) { return !Object.prototype.hasOwnProperty.call(next, String(name).trim().toUpperCase()); });
+      if (missingHeads.length) throw new Error("LIVE RESULT calendar is missing JIO PLAY markets: " + missingHeads.join(", "));
       var changed = JSON.stringify(liveMarketDays || {}) !== JSON.stringify(next);
       liveMarketDays = next;
       try {
         window.localStorage.setItem("jio_play_live_market_days_v1", JSON.stringify(next));
         window.localStorage.setItem("jio_play_live_market_days_saved_at_v1", String(Date.now()));
-      } catch (e) {}
-      return { ok: true, changed: changed, remote: true };
+      } catch (storageError) {
+        console.warn("Could not cache LIVE RESULT calendar locally", storageError);
+      }
+      return { ok: true, changed: changed, remote: true, count: Object.keys(next).length };
     } catch (e) {
       console.warn("LIVE RESULT calendar sync failed; retaining JIO PLAY saved calendar", e);
-      return { ok: isValidMarketDaysMap(liveMarketDays), changed: false, remote: false };
+      return { ok: false, changed: false, remote: false, error: e && e.message ? e.message : String(e) };
     }
   }
   try {
@@ -4271,7 +4288,7 @@ hr,.line,.stat-head{border-color:#E61919!important}
     btn.disabled = true; msg.textContent = "Fetching LIVE RESULT working-day settings...";
     try {
       var sync = await refreshLiveMarketDays(true);
-      if (!sync.ok || !sync.remote || !isValidMarketDaysMap(liveMarketDays)) throw new Error("LIVE RESULT calendar could not be fetched. Check connection and try again.");
+      if (!sync.ok || !sync.remote || !isValidMarketDaysMap(liveMarketDays)) throw new Error(sync.error || "LIVE RESULT calendar could not be fetched. Check connection and try again.");
       msg.textContent = "Saving calendar to JIO PLAY cloud...";
       var saved = await pushMetaToSupabase();
       if (!saved) throw new Error("JIO PLAY cloud save failed. Check Supabase permissions and try again.");
@@ -4285,7 +4302,7 @@ hr,.line,.stat-head{border-color:#E61919!important}
       }
       marketCalendarSyncedThisSession = true;
       try { window.localStorage.setItem("jio_play_live_market_days_saved_at_v1", String(Date.now())); } catch (e) {}
-      msg.textContent = "Market calendar synced and verified in JIO PLAY cloud ✓ (" + expectedKeys.length + " markets)";
+      msg.textContent = "Market calendar synced and verified in JIO PLAY cloud ✓ (" + expectedKeys.length + " markets). Other users will receive it on their next refresh.";
       updateCloudBadge("Calendar Synced", true);
       fillHeads(); renderDesk();
     } catch (err) {
