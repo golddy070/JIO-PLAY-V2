@@ -1996,6 +1996,10 @@ hr,.line,.stat-head{border-color:#E61919!important}
         <button type="button" id="saveFbBtn" class="btn-primary">Connect Supabase</button>
         <button type="button" id="pullFbBtn" class="btn-bt">Pull Cloud Data</button>
       </div>
+      <div class="row">
+        <button type="button" id="syncMarketCalendarBtn" class="btn-new-head">Sync Market Calendar</button>
+      </div>
+      <div id="marketCalendarSyncMsg" role="status" aria-live="polite" style="font-size:13px;color:var(--mut);margin-top:4px">Admin: sync the LIVE RESULT working-day calendar to save it in JIO PLAY.</div>
       <div id="syncMsg" style="font-size:13px;color:var(--mut);margin-top:4px"></div>
     </div>
 
@@ -2443,14 +2447,15 @@ hr,.line,.stat-head{border-color:#E61919!important}
     if ($("fbStatusText")) { $("fbStatusText").textContent = label; $("fbStatusText").style.color = ok ? "var(--ok)" : "var(--mut)"; }
   }
   async function pushMetaToSupabase() {
-    if (!supabaseClient) { updateCloudBadge("Supabase unavailable", false); return; }
+    if (!supabaseClient) { updateCloudBadge("Supabase unavailable", false); return false; }
     try {
       var safeUsers = users.map(function(u) { return { id: u.id, role: u.role, status: u.status, multipliers: u.multipliers, commissionEnabled: u.role !== "admin" && u.commissionEnabled === true, commissionPercent: u.role !== "admin" && u.commissionEnabled === true ? round2(u.commissionPercent) : 0 }; });
       var payload = { heads: heads, users: safeUsers, savedResults: savedResults, marketConfig: marketConfig, marketWorkingDays: isValidMarketDaysMap(liveMarketDays) ? liveMarketDays : {}, resultSlides: resultSlides, adminAnnouncement: adminAnnouncement, slideSpeed: slideSpeed, headerLinkUrl: headerLinkUrl, slipCounter: slipCounter, updatedAt: Date.now() };
       var r = await supabaseClient.from("jio_play_state").upsert({ id: "main", data: { meta: payload }, updated_at: new Date().toISOString() }, { onConflict: "id" });
       if (r.error) throw r.error;
       updateCloudBadge("Cloud Synced", true);
-    } catch (e) { updateCloudBadge("Cloud Offline", false); console.warn("Supabase state save failed", e); }
+      return true;
+    } catch (e) { updateCloudBadge("Cloud Offline", false); console.warn("Supabase state save failed", e); return false; }
   }
   async function pushSlipToSupabase(slip) {
     if (!supabaseClient || !slip) throw new Error("Cloud connection is unavailable. Slip was saved only on this device.");
@@ -2582,10 +2587,15 @@ hr,.line,.stat-head{border-color:#E61919!important}
         }
       }
       if (isAdmin() && !marketCalendarSyncedThisSession) {
-        marketCalendarSyncedThisSession = true;
         var calendarSync = await refreshLiveMarketDays(true);
-        if (calendarSync.ok && (calendarSync.changed || !data || !isValidMarketDaysMap((data.meta || data).marketWorkingDays))) {
-          await pushMetaToSupabase();
+        if (calendarSync.ok) {
+          var cloudMeta = data && (data.meta || data);
+          var cloudCalendarValid = cloudMeta && isValidMarketDaysMap(cloudMeta.marketWorkingDays);
+          if (calendarSync.changed || !cloudCalendarValid) {
+            marketCalendarSyncedThisSession = await pushMetaToSupabase();
+          } else {
+            marketCalendarSyncedThisSession = true;
+          }
         }
       }
       applyRolePermissions(); updateSessionUI(); renderDesk(); renderHistory(); renderDataTab(); renderLoadingTab(); renderHisabTab(); renderMarketTab();
@@ -4255,6 +4265,35 @@ hr,.line,.stat-head{border-color:#E61919!important}
   }
 
   $("fbUrlInput").value = SUPABASE_URL;
+  if ($("syncMarketCalendarBtn")) $("syncMarketCalendarBtn").onclick = async function() {
+    if (!isAdmin()) { $("marketCalendarSyncMsg").textContent = "Admin login required to sync the market calendar."; return; }
+    var btn = this, msg = $("marketCalendarSyncMsg");
+    btn.disabled = true; msg.textContent = "Fetching LIVE RESULT working-day settings...";
+    try {
+      var sync = await refreshLiveMarketDays(true);
+      if (!sync.ok || !isValidMarketDaysMap(liveMarketDays)) throw new Error("LIVE RESULT calendar could not be fetched. Check connection and try again.");
+      msg.textContent = "Saving calendar to JIO PLAY cloud...";
+      var saved = await pushMetaToSupabase();
+      if (!saved) throw new Error("JIO PLAY cloud save failed. Check Supabase permissions and try again.");
+      var verify = await supabaseClient.from("jio_play_state").select("data").eq("id", "main").maybeSingle();
+      if (verify.error) throw verify.error;
+      var verifiedMeta = verify.data && verify.data.data && (verify.data.data.meta || verify.data.data);
+      if (!verifiedMeta || !isValidMarketDaysMap(verifiedMeta.marketWorkingDays)) throw new Error("Cloud save could not be verified. Please retry.");
+      var expectedKeys = Object.keys(liveMarketDays).sort(), savedKeys = Object.keys(verifiedMeta.marketWorkingDays).sort();
+      if (expectedKeys.length !== savedKeys.length || expectedKeys.some(function(k, i) { return k !== savedKeys[i] || Number(liveMarketDays[k]) !== Number(verifiedMeta.marketWorkingDays[k]); })) {
+        throw new Error("Saved calendar does not match LIVE RESULT. Please retry.");
+      }
+      marketCalendarSyncedThisSession = true;
+      try { window.localStorage.setItem("jio_play_live_market_days_saved_at_v1", String(Date.now())); } catch (e) {}
+      msg.textContent = "Market calendar synced and verified in JIO PLAY cloud ✓ (" + expectedKeys.length + " markets)";
+      updateCloudBadge("Calendar Synced", true);
+      fillHeads(); renderDesk();
+    } catch (err) {
+      marketCalendarSyncedThisSession = false;
+      msg.textContent = "Calendar sync failed: " + (err && err.message ? err.message : "Please try again.");
+      console.warn("Manual market calendar sync failed", err);
+    } finally { btn.disabled = false; }
+  };
   $("saveFbBtn").onclick = async function() {
     if (!isAdmin()) return;
     var btn = $("saveFbBtn"), msg = $("syncMsg");
