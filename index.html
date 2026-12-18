@@ -1582,6 +1582,17 @@ hr,.line,.stat-head{border-color:#E61919!important}
 #hisabUserBreakdown .hisab-line-item small{color:#483285!important;opacity:1!important;}
 #hisabUserBreakdown .hisab-line-item .plus-val{color:#167A3D!important;}
 #hisabUserBreakdown .hisab-line-item .minus-val{color:#B00020!important;}
+#hisabUserBreakdown .hisab-user-card{margin-top:7px}
+#hisabUserBreakdown .hisab-user-toggle{width:100%;text-align:left;cursor:pointer;font:inherit;display:flex;justify-content:space-between;align-items:center;gap:10px}
+#hisabUserBreakdown .hisab-user-toggle:focus-visible{outline:3px solid #483285;outline-offset:2px}
+#hisabUserBreakdown .hisab-tap-hint{display:block;margin-top:5px;color:#8C1D40!important;font-size:11px;font-weight:800}
+#hisabUserBreakdown .hisab-market-details{padding:8px 9px 10px;background:#FFF0DC;border:1px solid #D81B60;border-top:0;border-radius:0 0 12px 12px}
+#hisabUserBreakdown .hisab-market-heading{font-size:11px;font-weight:900;letter-spacing:.06em;color:#483285;margin:2px 0 7px}
+#hisabUserBreakdown .hisab-market-row{display:grid;grid-template-columns:1fr 1fr;gap:5px 8px;padding:9px;margin-top:6px;border:1px solid rgba(216,27,96,.35);border-radius:9px;background:#FFE8C8;color:#0A144A;font-size:12px}
+#hisabUserBreakdown .hisab-market-row b{grid-column:1/-1;font-size:13px}
+#hisabUserBreakdown .hisab-market-total{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:9px;padding:10px;border-radius:9px;background:#FAD0A3;color:#0A144A;font-size:12px;font-weight:800}
+#hisabUserBreakdown .hisab-market-total b{grid-column:1/-1}
+
 .lucky-golden h2,.lucky-final h2{color:#0A144A!important}
 .golden-ank-numbers,.final-ank-row strong,.result-number{color:#8C1D40!important}
 .lucky-divider{background:#E61919!important}
@@ -2271,7 +2282,7 @@ hr,.line,.stat-head{border-color:#E61919!important}
   if (sessionMode !== "OPEN" && sessionMode !== "CLOSE") sessionMode = "OPEN";
   var rows = ld("jio_play_draft_v24", []);
   if (!Array.isArray(rows)) rows = [];
-  var curSlip = null, armTimers = {}, activeLoadMode = "SINGLE", selectedDataSlipId = "*", lastLoadSnapshot = null, selectedHisabDayKey = "";
+  var curSlip = null, armTimers = {}, activeLoadMode = "SINGLE", selectedDataSlipId = "*", lastLoadSnapshot = null, selectedHisabDayKey = "", selectedHisabUserId = "";
 
   function nextGlobalSlipId(userId) {
     var allKnownUsers = users.slice();
@@ -3626,15 +3637,22 @@ hr,.line,.stat-head{border-color:#E61919!important}
     }
     var daySlips = hist.filter(function(s) { return getHisabDayInfo(s.t || Date.now()).key === activeDayObj.key; });
     var userStats = new Map();
-    function ensureUserStat(uid) { if (!userStats.has(uid)) userStats.set(uid, { uid: uid, play: 0, payout: 0, commission: 0, netAdmin: 0 }); return userStats.get(uid); }
+    function ensureUserStat(uid) { if (!userStats.has(uid)) userStats.set(uid, { uid: uid, play: 0, payout: 0, commission: 0, netAdmin: 0, markets: {} }); return userStats.get(uid); }
     users.forEach(function(u) { if (u.role !== "admin") ensureUserStat(u.id); });
     daySlips.forEach(function(s) {
-      var uid = s.user || "admin", stObj = ensureUserStat(uid), gRes = dayResults[s.head] || null, uMults = getUserMultipliers(uid), sSess = s.session || "OPEN";
+      var uid = s.user || "admin", stObj = ensureUserStat(uid), marketName = s.head || "Unknown Market";
+      var marketStat = stObj.markets[marketName] || (stObj.markets[marketName] = { collection: 0, payout: 0 });
+      var gRes = dayResults[marketName] || null, uMults = getUserMultipliers(uid), sSess = s.session || "OPEN";
       getExpandedSlipRows(s).forEach(function(r) {
         var amt = Number(r.a) || 0; if (!amt) return;
         stObj.play = round2(stObj.play + amt);
+        marketStat.collection = round2(marketStat.collection + amt);
         var cls = classifyNumber(r.n, "OPEN");
-        if (cls.ok && gRes) stObj.payout = round2(stObj.payout + computeEntryPayout(cls.norm, cls.catIndex, r.session || sSess, amt, gRes, uMults));
+        if (cls.ok && gRes) {
+          var rowPayout = computeEntryPayout(cls.norm, cls.catIndex, r.session || sSess, amt, gRes, uMults);
+          stObj.payout = round2(stObj.payout + rowPayout);
+          marketStat.payout = round2(marketStat.payout + rowPayout);
+        }
       });
     });
     var rowsArr = Array.from(userStats.values()).map(function(uStat) { var profile = users.find(function(u) { return String(u.id || "").toLowerCase() === String(uStat.uid || "").toLowerCase(); }); var assigned = profile && profile.role !== "admin" && profile.commissionEnabled === true; var rate = assigned ? Math.max(0, Math.min(100, Number(profile.commissionPercent) || 0)) : 0; uStat.commission = assigned ? round2(uStat.play * rate / 100) : 0; uStat.commissionPercent = rate; uStat.netAdmin = round2(uStat.play - uStat.payout - uStat.commission); return uStat; });
@@ -3648,9 +3666,16 @@ hr,.line,.stat-head{border-color:#E61919!important}
     if ($("adminFinalSlipPre")) $("adminFinalSlipPre").textContent = slipLines.join("\n");
     if ($("hisabUserCount")) $("hisabUserCount").textContent = String(rowsArr.length);
     if ($("hisabUserBreakdown")) {
+      if (selectedHisabUserId && !rowsArr.some(function(u) { return u.uid === selectedHisabUserId; })) selectedHisabUserId = "";
       $("hisabUserBreakdown").innerHTML = rowsArr.length ? rowsArr.map(function(uStat) {
-        var isPos = uStat.netAdmin >= 0;
-        return '<div class="hisab-line-item"><div><b>' + esc(uStat.uid) + '</b><br><small style="color:var(--mut)">Collection: ' + uStat.play + " · Payout: " + uStat.payout + (uStat.commission > 0 ? " · Commission (" + uStat.commissionPercent + "%): " + uStat.commission : "") + '</small></div><span class="' + (isPos ? "plus-val" : "minus-val") + '">' + esc(Math.abs(uStat.netAdmin) + (isPos ? "+" : "-")) + "</span></div>";
+        var isPos = uStat.netAdmin >= 0, expanded = selectedHisabUserId === uStat.uid;
+        var marketNames = Object.keys(uStat.markets || {}).sort();
+        var marketRows = marketNames.map(function(name) {
+          var m = uStat.markets[name], net = round2(m.collection - m.payout);
+          return '<div class="hisab-market-row"><b>' + esc(name) + '</b><span>Collection: ' + esc(m.collection) + '</span><span>Payout: ' + esc(m.payout) + '</span><span class="' + (net >= 0 ? "plus-val" : "minus-val") + '">Net: ' + esc(Math.abs(net) + (net >= 0 ? "+" : "-")) + '</span></div>';
+        }).join("");
+        var detail = expanded ? '<div class="hisab-market-details"><div class="hisab-market-heading">MARKET-WISE BREAKDOWN</div>' + (marketRows || '<div class="bt-status">No market entries for this user.</div>') + '<div class="hisab-market-total"><b>TOTAL</b><span>Collection: ' + esc(uStat.play) + '</span><span>Payout: ' + esc(uStat.payout) + '</span></div></div>' : "";
+        return '<div class="hisab-user-card"><button type="button" class="hisab-line-item hisab-user-toggle" data-hisab-user="' + esc(uStat.uid) + '" aria-expanded="' + (expanded ? "true" : "false") + '"><span><b>' + esc(uStat.uid) + '</b><br><small>Collection: ' + esc(uStat.play) + ' · Payout: ' + esc(uStat.payout) + (uStat.commission > 0 ? " · Commission (" + esc(uStat.commissionPercent) + "%): " + esc(uStat.commission) : "") + '</small><small class="hisab-tap-hint">' + (expanded ? "Tap to close ▲" : "Tap to view market-wise breakdown ▼") + '</small></span><span class="' + (isPos ? "plus-val" : "minus-val") + '">' + esc(Math.abs(uStat.netAdmin) + (isPos ? "+" : "-")) + '</span></button>' + detail + '</div>';
       }).join("") : '<div class="bt-status">No entries for this Hisab day.</div>';
     }
   }
