@@ -2279,7 +2279,7 @@ hr,.line,.stat-head{border-color:#E61919!important}
   var marketConfig = normalizeMarketConfig(ld("jio_play_market_v39", {}), heads);
   sv("jio_play_market_v39", marketConfig);
   var liveMarketDays = null, marketCalendarSyncedThisSession = false;
-  var currentUser = null;
+  var currentUser = null, slipHistorySyncError = "", historyDateTouched = false, historyRefreshInFlight = false;
   var hi = ld("jio_play_hi_v24", 0);
   if (typeof hi !== "number" || hi < 0 || hi >= heads.length) hi = 0;
   var sessionMode = ld("jio_play_session_mode_v24", "OPEN");
@@ -2550,6 +2550,7 @@ hr,.line,.stat-head{border-color:#E61919!important}
           if (slipHistoryResult.error || !slipHistoryResult.data || !slipHistoryResult.data.success || !Array.isArray(slipHistoryResult.data.slips)) {
             throw new Error((slipHistoryResult.data && slipHistoryResult.data.error) || (slipHistoryResult.error && slipHistoryResult.error.message) || "Could not load your cloud slip history.");
           }
+          slipHistorySyncError = "";
           var ownId = String(currentUser.id || "").trim().toLowerCase();
           // Keep a snapshot of this device's slips before merging cloud history.
           // Only slips absent from the server are pending uploads; re-uploading
@@ -2572,6 +2573,15 @@ hr,.line,.stat-head{border-color:#E61919!important}
           });
           hist = Object.keys(mergedByKey).map(function(key) { return mergedByKey[key]; }).sort(function(a,b) { return Number(b.t || 0) - Number(a.t || 0); });
           sv("jio_play_hist_v24", hist);
+          // If the user has no slips today, show their most recent slip date
+          // by default; older history should not look empty on first opening.
+          if (!historyDateTouched && $("hDateFilter")) {
+            var ownHistory = hist.filter(function(s) { return String(s.user || "").trim().toLowerCase() === ownId; });
+            var todayKey = getHisabDayInfo(Date.now()).key;
+            if (ownHistory.length && !ownHistory.some(function(s) { return getHisabDayInfo(s.t || Date.now()).key === todayKey; })) {
+              $("hDateFilter").value = getHisabDayInfo(ownHistory[0].t || Date.now()).key;
+            }
+          }
           var fresh = refreshCurrentUserRecord();
           if (!fresh || fresh.status === "blocked") { clearLoginSession(); showLoginStatus("Your account is blocked by Admin.", true); showLogin(); return; }
           currentUser = fresh;
@@ -2590,8 +2600,9 @@ hr,.line,.stat-head{border-color:#E61919!important}
         }
   
         } catch (historyError) {
-          // Slip history is independent of market/session settings. A history
-          // read or recovery failure must not block a new slip from being made.
+          // Keep cached slips visible and show the actual sync failure instead
+          // of silently presenting an empty history list.
+          slipHistorySyncError = String(historyError && historyError.message || historyError || "Cloud history could not be loaded.");
           console.warn("Slip history refresh failed; generation can continue", historyError);
         }
       }
@@ -3159,7 +3170,7 @@ hr,.line,.stat-head{border-color:#E61919!important}
         expList.some(function(r) { return String(r.n).toLowerCase().indexOf(q) >= 0; });
     });
     var dayLabel = (collectHisabDayKeys().find(function(d) { return d.key === dateKey; }) || getHisabDayInfo(Date.now())).label;
-    if ($("hDateSummary")) $("hDateSummary").textContent = dayLabel + " · " + filtered.length + " slip" + (filtered.length === 1 ? "" : "s") + " · " + (isAdmin() ? "All selected users" : "Your slips only");
+    if ($("hDateSummary")) $("hDateSummary").textContent = dayLabel + " · " + filtered.length + " slip" + (filtered.length === 1 ? "" : "s") + " · " + (isAdmin() ? "All selected users" : "Your slips only") + (slipHistorySyncError ? " · Cloud sync issue: " + slipHistorySyncError : "");
     $("hlist").innerHTML = filtered.length ? filtered.map(function(item) {
       var s = item.s, sid = ensureSlipId(s), sess = s.session || "OPEN";
       var uTag = isAdmin() ? '<span class="history-user">User: ' + esc(s.user || "admin") + '</span>' : "";
@@ -3168,7 +3179,9 @@ hr,.line,.stat-head{border-color:#E61919!important}
         '<span class="history-slip-heading">' + esc(s.head || "Untitled") + '</span>' +
         '<span class="history-slip-meta">' + esc(stamp(s.t)) + ' · ' + s.rows.length + ' lines · ' + getExpandedSlipRows(s).length + ' entries ' + uTag + '</span>' +
         '<span class="history-open-hint">Tap to view slip details ›</span></button>';
-    }).join("") : '<div class="history-empty"><b>No slips for this date</b><span>Choose another date to view its slips.</span></div>';
+    }).join("") : (slipHistorySyncError
+      ? '<div class="history-empty"><b>Could not refresh slip history</b><span>' + esc(slipHistorySyncError) + '</span><span>Open this History tab again to retry.</span></div>'
+      : '<div class="history-empty"><b>No slips for this date</b><span>Choose another date to view its slips.</span></div>');
   }
 
   function populateHisabDateFilter(id) {
@@ -3995,7 +4008,20 @@ hr,.line,.stat-head{border-color:#E61919!important}
     $("t5").className = n === 5 ? "nav-item on" : "nav-item";
     if ($("t4")) $("t4").className = n === 4 ? "nav-item on admin-only" : "nav-item admin-only";
     if ($("t8")) $("t8").className = n === 8 ? "nav-item on admin-only" : "nav-item admin-only";
-    if (n === 1) updateSessionUI(); if (n === 2) renderHistory(); if (n === 3) renderDataTab();
+    if (n === 1) updateSessionUI();
+    if (n === 2) {
+      renderHistory();
+      // Re-open history with a fresh cloud read so users can recover after
+      // temporary network/function errors without logging out.
+      if (currentUser && supabaseClient && !historyRefreshInFlight) {
+        historyRefreshInFlight = true;
+        pullStateFromSupabase(true).catch(function(e) {
+          slipHistorySyncError = String(e && e.message || e || "History refresh failed.");
+          renderHistory();
+        }).finally(function() { historyRefreshInFlight = false; });
+      }
+    }
+    if (n === 3) renderDataTab();
     if (n === 4) renderUserList(); if (n === 5) { populateUserSelects(); updatePublishedResultReadout(); }
     if (n === 6) renderLoadingTab(); if (n === 7) renderHisabTab(); if (n === 8) renderMarketTab();
   }
@@ -4093,7 +4119,7 @@ hr,.line,.stat-head{border-color:#E61919!important}
   };
 
   $("hsearch").oninput = renderHistory; $("hfilter").onchange = renderHistory;
-  if ($("hDateFilter")) $("hDateFilter").onchange = renderHistory;
+  if ($("hDateFilter")) $("hDateFilter").onchange = function() { historyDateTouched = true; renderHistory(); };
   if ($("hUserFilter")) $("hUserFilter").onchange = renderHistory;
   $("hlist").onclick = function(e) { var c = e.target.closest("[data-v]"); if (c) showSlip(hist[+c.getAttribute("data-v")]); };
   if ($("dDateFilter")) $("dDateFilter").onchange = function() { selectedDataSlipId = "*"; renderDataTab(); };
