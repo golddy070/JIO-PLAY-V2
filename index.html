@@ -2048,6 +2048,7 @@ hr,.line,.stat-head{border-color:#E61919!important}
       </select>
       <button type="button" id="btPrint" class="btn-bt" style="flex:1">Bluetooth Print</button>
     </div>
+    <button type="button" id="btChangeClassicPrinter" class="btn-new-head" style="width:100%;margin:5px 0">Change Bluetooth Classic Printer</button>
     <div class="bt-status" id="btStatus">Ready. Streams complete slip continuously without mid-slip pauses.</div>
   </div>
   <div class="row no">
@@ -3895,6 +3896,29 @@ hr,.line,.stat-head{border-color:#E61919!important}
       else { await char.writeValue(slice); await new Promise(function(r) { setTimeout(r, 12); }); }
     }
   }
+  function updateClassicPrinterControls() {
+    var button = $("btChangeClassicPrinter");
+    if (!button) return;
+    button.style.display = $("btTransportMode") && $("btTransportMode").value === "classic" ? "" : "none";
+  }
+  async function chooseClassicPrinter() {
+    if (isPrinting) return;
+    var button = $("btChangeClassicPrinter"), st = $("btStatus");
+    if (button) button.disabled = true;
+    try {
+      var classicPrinter = getJioClassicPrinterPlugin();
+      st.textContent = "Choose a paired Bluetooth Classic printer...";
+      var selected = await classicPrinter.pickPairedPrinter();
+      if (!selected || !selected.id) throw new Error("No printer was selected.");
+      localStorage.setItem("jio_play_classic_printer_id_v1", selected.id);
+      st.textContent = "Printer changed to " + (selected.name || selected.id) + ". It will reconnect automatically next time.";
+    } catch (err) {
+      var message = err && err.message ? err.message : "Could not change printer.";
+      st.textContent = message.indexOf("cancel") >= 0 ? "Printer selection cancelled. Previous printer is unchanged." : message;
+    } finally {
+      if (button) button.disabled = false;
+    }
+  }
   async function directBluetoothPrint() {
     if (isPrinting || !curSlip) return;
     var st = $("btStatus");
@@ -4384,7 +4408,10 @@ hr,.line,.stat-head{border-color:#E61919!important}
   };
   if ($("btTransportMode")) {
     try { $("btTransportMode").value = localStorage.getItem("jio_play_printer_transport") || "classic"; } catch (e) { $("btTransportMode").value = "classic"; }
+    $("btTransportMode").addEventListener("change", updateClassicPrinterControls);
   }
+  updateClassicPrinterControls();
+  $("btChangeClassicPrinter").onclick = chooseClassicPrinter;
     $("btPrint").onclick = directBluetoothPrint; $("print").onclick = function() { window.print(); };
   $("copy").onclick = function() { if (curSlip) copyTextReliable(formatSlipText(curSlip), this, "Copy Slip"); };
   $("shareBtn").onclick = async function() {
