@@ -13,6 +13,37 @@ function reply(body: Record<string, unknown>, status = 200) {
   });
 }
 
+const LIVE_RESULT_CALENDAR_URL = "https://mazmpqbenduljkklkstm.supabase.co";
+const LIVE_RESULT_CALENDAR_KEY = "sb_publishable_G4erXVdOECXxkCI6JpJvyQ_WSAq7aTX";
+
+async function fetchLiveResultMarketDays(): Promise<Record<string, number>> {
+  const response = await fetch(
+    LIVE_RESULT_CALENDAR_URL + "/rest/v1/live_result_data?id=eq.1&select=data",
+    {
+      headers: {
+        apikey: LIVE_RESULT_CALENDAR_KEY,
+        Accept: "application/json",
+      },
+      signal: AbortSignal.timeout(7000),
+    },
+  );
+  if (!response.ok) {
+    throw new Error("LIVE RESULT calendar request failed (HTTP " + response.status + ")");
+  }
+
+  const records = await response.json();
+  const markets = records?.[0]?.data?.markets;
+  if (!Array.isArray(markets)) throw new Error("LIVE RESULT market calendar is incomplete");
+
+  const days: Record<string, number> = {};
+  for (const market of markets) {
+    const name = String(market?.name || "").trim().toUpperCase();
+    const count = Number(market?.daysPerWeek);
+    if (name && [5, 6, 7].includes(count)) days[name] = count;
+  }
+  return days;
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return reply({ success: false, error: "Method not allowed." }, 405);
@@ -72,13 +103,27 @@ Deno.serve(async (req: Request) => {
 
     const cloud = stateRow?.data;
     const meta = cloud && (cloud.meta || cloud);
-    const marketWorkingDays = meta?.marketWorkingDays;
-    if (!marketWorkingDays || typeof marketWorkingDays !== "object" || Array.isArray(marketWorkingDays)) {
-      return reply({ success: false, error: "JIO PLAY market calendar has not been synchronized by Admin yet." }, 503);
-    }
-    const daysPerWeek = Number(marketWorkingDays[marketName]);
+    let marketWorkingDays = meta?.marketWorkingDays;
+    let daysPerWeek = Number(
+      marketWorkingDays && typeof marketWorkingDays === "object" && !Array.isArray(marketWorkingDays)
+        ? marketWorkingDays[marketName]
+        : NaN
+    );
+
+    // Build 71 compatibility: older JIO PLAY cloud rows may not contain the
+    // calendar yet. Read the public LIVE RESULT calendar as a secure server-side
+    // fallback so users can save slips without waiting for an Admin metadata sync.
     if (![5, 6, 7].includes(daysPerWeek)) {
-      return reply({ success: false, error: "This market is not available in the saved JIO PLAY calendar." }, 400);
+      try {
+        marketWorkingDays = await fetchLiveResultMarketDays();
+        daysPerWeek = Number(marketWorkingDays[marketName]);
+      } catch (calendarError) {
+        console.error("save-user-slip LIVE RESULT calendar fallback failed", calendarError);
+        return reply({ success: false, error: "Market calendar is unavailable. Please try again after LIVE RESULT is online." }, 503);
+      }
+    }
+    if (![5, 6, 7].includes(daysPerWeek)) {
+      return reply({ success: false, error: "This market is missing from the LIVE RESULT working-day calendar." }, 400);
     }
 
     // Preserve JIO PLAY's existing 1:00 AM Hisab cutoff and evaluate in IST.
