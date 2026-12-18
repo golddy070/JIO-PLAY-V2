@@ -2524,6 +2524,15 @@ hr,.line,.stat-head{border-color:#E61919!important}
         }
         fillHeads();
       }
+      // Older deployed get-user-profile Edge Functions may omit
+      // marketWorkingDays even though the Admin has saved it in JIO PLAY.
+      // Recover the public working-day calendar so users are not blocked.
+      if (!isAdmin() && !isCompleteMarketDaysMap(liveMarketDays)) {
+        var userCalendarFallback = await refreshLiveMarketDays(true);
+        if (!userCalendarFallback.ok) {
+          console.warn("User market calendar fallback failed", userCalendarFallback.error || "Unknown error");
+        }
+      }
       if (!skipSlipHistory) {
         try {
         if (isAdmin()) {
@@ -2920,10 +2929,16 @@ hr,.line,.stat-head{border-color:#E61919!important}
         return !!String(name || "").trim() && [5, 6, 7].includes(Number(value[name]));
       });
   }
+  function isCompleteMarketDaysMap(value) {
+    return isValidMarketDaysMap(value) && heads.every(function(name) {
+      return Object.prototype.hasOwnProperty.call(value, String(name || "").trim().toUpperCase());
+    });
+  }
   async function refreshLiveMarketDays(forceRemote) {
-    // Admin reads the authoritative LIVE RESULT calendar using the Supabase SDK,
-    // then persists a validated snapshot in JIO PLAY cloud state.
-    if (!forceRemote || !isAdmin()) return { ok: isValidMarketDaysMap(liveMarketDays), changed: false, remote: false };
+    // Admin persists this authoritative LIVE RESULT calendar in JIO PLAY.
+    // Users may also read it as a recovery fallback if an older profile
+    // function has not yet returned the saved calendar metadata.
+    if (!forceRemote) return { ok: isCompleteMarketDaysMap(liveMarketDays), changed: false, remote: false };
     try {
       if (!liveResultCalendarClient) throw new Error("LIVE RESULT calendar connection could not initialize. Reload the app and try again.");
       var result = await liveResultCalendarClient.from("live_result_data").select("data").eq("id", 1).maybeSingle();
@@ -4045,8 +4060,8 @@ hr,.line,.stat-head{border-color:#E61919!important}
       $("errbox").classList.remove("hide");
       return;
     }
-    if (!isValidMarketDaysMap(liveMarketDays)) {
-      $("errbox").textContent = "Market working-day settings are not saved in JIO PLAY yet. Please ask Admin to sync the market calendar once.";
+    if (!isCompleteMarketDaysMap(liveMarketDays)) {
+      $("errbox").textContent = "Market working-day calendar is unavailable. Please refresh once or ask Admin to sync the LIVE RESULT calendar.";
       $("errbox").classList.remove("hide");
       return;
     }
