@@ -2508,6 +2508,12 @@ hr,.line,.stat-head{border-color:#E61919!important}
         }
         fillHeads();
       }
+      if (!isAdmin()) {
+        // Build 71 users must not depend on an Admin having copied the calendar
+        // into JIO PLAY metadata. Refresh the public LIVE RESULT calendar locally.
+        var userCalendarRefresh = await refreshLiveMarketDays(true);
+        if (!userCalendarRefresh.ok) console.warn("User market calendar unavailable; cached calendar retained");
+      }
       if (!skipSlipHistory) {
         try {
         if (isAdmin()) {
@@ -2890,9 +2896,9 @@ hr,.line,.stat-head{border-color:#E61919!important}
       });
   }
   async function refreshLiveMarketDays(forceRemote) {
-    // The LIVE RESULT calendar is synchronized by Admin, then stored in JIO PLAY.
-    // Slip generation and regular-user sessions only consume the saved copy.
-    if (!forceRemote || !isAdmin()) return isValidMarketDaysMap(liveMarketDays);
+    // LIVE RESULT is the authoritative working-day calendar for every account.
+    // Users may read its public calendar as a fallback; only Admin saves JIO PLAY metadata.
+    if (!forceRemote) return isValidMarketDaysMap(liveMarketDays);
     try {
       var response = await fetch(LIVE_RESULT_CALENDAR_URL + "/rest/v1/live_result_data?id=eq.1&select=data", {
         cache: "no-store",
