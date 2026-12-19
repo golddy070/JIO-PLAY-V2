@@ -2049,6 +2049,12 @@ hr,.line,.stat-head{border-color:#E61919!important}
       <button type="button" id="btPrint" class="btn-bt" style="flex:1">Bluetooth Print</button>
     </div>
     <button type="button" id="btChangeClassicPrinter" class="btn-new-head" style="width:100%;margin:5px 0">Change Bluetooth Classic Printer</button>
+    <div class="row" style="margin:6px 0;align-items:center">
+      <button type="button" id="personalLogoChoose" class="btn-new-head" style="flex:1">Upload / Change My Logo</button>
+      <button type="button" id="personalLogoRemove" class="btn-clear" style="flex:0 0 auto">Remove</button>
+      <input type="file" id="personalLogoFile" accept="image/png,image/jpeg,image/webp" hidden>
+    </div>
+    <div class="bt-status" id="personalLogoStatus" role="status" aria-live="polite">Each account has its own cloud-synced slip logo.</div>
     <div class="bt-status" id="btStatus">Ready. Streams complete slip continuously without mid-slip pauses.</div>
   </div>
   <div class="row no">
@@ -2714,6 +2720,10 @@ hr,.line,.stat-head{border-color:#E61919!important}
     // prevents a flash of every page while the browser applies tab visibility.
     $("app").classList.add("hide");
     applyRolePermissions(); fillHeads(); updateSessionUI(); renderDesk(); renderUserList(); renderMarketTab();
+    loadPersonalLogo().then(function() {
+      var status = $("personalLogoStatus");
+      if (status && personalLogoImage) status.textContent = "Your personal logo is synced and ready.";
+    });
     // Prepare New Slip and hide every other page before revealing the app.
     switchTab(1, true);
     $("app").classList.remove("hide");
@@ -3810,11 +3820,63 @@ hr,.line,.stat-head{border-color:#E61919!important}
     }
   }
 
+  var personalLogoImage = null, personalLogoUrl = "";
+  function personalLogoPath() {
+    if (!currentUser || !currentUser.id) throw new Error("Please sign in before managing your logo.");
+    return String(currentUser.id).toLowerCase().replace(/[^a-z0-9_-]/g, "") + "/logo";
+  }
+  async function loadPersonalLogo() {
+    if (!supabaseClient || !currentUser) return null;
+    try {
+      var path = personalLogoPath();
+      var result = supabaseClient.storage.from("jio-play-logos").getPublicUrl(path);
+      var url = result && result.data && result.data.publicUrl;
+      if (!url) return null;
+      if (personalLogoImage && personalLogoUrl === url && personalLogoImage.complete && personalLogoImage.naturalWidth) return personalLogoImage;
+      var img = new Image(); img.crossOrigin = "anonymous";
+      await new Promise(function(resolve) { img.onload = resolve; img.onerror = resolve; img.src = url + (url.indexOf("?") >= 0 ? "&" : "?") + "v=" + Date.now(); });
+      if (!img.naturalWidth) return null;
+      personalLogoImage = img; personalLogoUrl = url;
+      return img;
+    } catch (e) { console.warn("Personal logo load failed", e); return null; }
+  }
+  async function uploadPersonalLogo(file) {
+    var status = $("personalLogoStatus");
+    if (!file) return;
+    if (!/^image\/(png|jpeg|webp)$/.test(file.type || "")) { status.textContent = "Choose a PNG, JPG or WebP image."; return; }
+    if (file.size > 1024 * 1024) { status.textContent = "Logo must be 1 MB or smaller."; return; }
+    if (!supabaseClient || !currentUser) { status.textContent = "Please sign in and try again."; return; }
+    status.textContent = "Uploading your logo...";
+    try {
+      var result = await supabaseClient.storage.from("jio-play-logos").upload(personalLogoPath(), file, { upsert: true, contentType: file.type, cacheControl: "0" });
+      if (result.error) throw result.error;
+      personalLogoImage = null; personalLogoUrl = "";
+      await loadPersonalLogo();
+      status.textContent = "Your logo is saved and synced to your account ✓";
+      if (curSlip) showSlip(curSlip);
+    } catch (e) { status.textContent = "Logo upload failed: " + (e.message || "Please try again."); }
+  }
+  async function removePersonalLogo() {
+    var status = $("personalLogoStatus");
+    if (!supabaseClient || !currentUser) { status.textContent = "Please sign in and try again."; return; }
+    status.textContent = "Removing your logo...";
+    try {
+      var result = await supabaseClient.storage.from("jio-play-logos").remove([personalLogoPath()]);
+      if (result.error) throw result.error;
+      personalLogoImage = null; personalLogoUrl = "";
+      if (curSlip) showSlip(curSlip);
+      status.textContent = "Your logo has been removed from your account.";
+    } catch (e) { status.textContent = "Could not remove logo: " + (e.message || "Please try again."); }
+  }
+  $("personalLogoChoose").onclick = function() { $("personalLogoFile").click(); };
+  $("personalLogoFile").onchange = function() { var file = this.files && this.files[0]; uploadPersonalLogo(file); this.value = ""; };
+  $("personalLogoRemove").onclick = removePersonalLogo;
+
   function showSlip(s) {
     curSlip = s;
     var sid = ensureSlipId(s), sums = s.partTotals || computeFiveTotals(s.rows);
     var partLines = CATS.map(function(name, idx) { return sums[idx] ? '<div class="l"><span>' + name + "</span><span>" + sums[idx] + "</span></div>" : ""; }).join("");
-    $("slip").innerHTML = '<div class="ts">' + stamp(s.t) + "</div><h2>" + esc(s.head) + (s.session ? " (" + s.session + ")" : "") + '</h2><div class="l"><span>Slip #' + esc(sid) + ' · User</span><span>' + esc(s.user || "admin") + "</span></div><hr>" + s.rows.map(function(r) { return '<div class="l"><span>' + esc(r.slipLabel || r.n) + "</span><span>" + esc(rowDisplayAmount(r)) + "</span></div>"; }).join("") + "<hr>" + partLines + '<div class="l"><b>TOTAL</b><b>' + s.total + "</b></div><hr><div><b>Warning</b><br>" + WARN + "</div>";
+    var logoMarkup = personalLogoImage ? '<div style="text-align:center;margin:0 auto 8px"><img src="' + personalLogoImage.src + '" alt="Account logo" style="display:block;max-width:150px;max-height:72px;object-fit:contain;margin:auto"></div>' : "";\n    $("slip").innerHTML = logoMarkup + '<div class="ts">' + stamp(s.t) + "</div><h2>" + esc(s.head) + (s.session ? " (" + s.session + ")" : "") + '</h2><div class="l"><span>Slip #' + esc(sid) + ' · User</span><span>' + esc(s.user || "admin") + "</span></div><hr>" + s.rows.map(function(r) { return '<div class="l"><span>' + esc(r.slipLabel || r.n) + "</span><span>" + esc(rowDisplayAmount(r)) + "</span></div>"; }).join("") + "<hr>" + partLines + '<div class="l"><b>TOTAL</b><b>' + s.total + "</b></div><hr><div><b>Warning</b><br>" + WARN + "</div>";
     closeDrawer(); $("app").classList.add("hide"); $("slipwrap").classList.remove("hide");
   }
   function formatSlipText(s) {
@@ -3854,6 +3916,10 @@ hr,.line,.stat-head{border-color:#E61919!important}
     ctx.fillStyle = "#ffffff"; ctx.fillRect(0, 0, W, canvas.height);
     ctx.fillStyle = "#000000"; ctx.textBaseline = "top";
     var y = 10;
+    if (personalLogoImage && personalLogoImage.complete && personalLogoImage.naturalWidth) {
+      var logoW = Math.min(150, W - pad * 2), logoH = Math.min(72, logoW * personalLogoImage.naturalHeight / personalLogoImage.naturalWidth);
+      ctx.drawImage(personalLogoImage, (W - logoW) / 2, y, logoW, logoH); y += logoH + 8;
+    }
     ctx.font = "900 28px sans-serif"; ctx.textAlign = "center"; ctx.fillText("JIO PLAY", W / 2, y); y += 36;
     ctx.font = "bold 18px monospace"; ctx.textAlign = "right"; ctx.fillText(stamp(s.t), W - pad, y); y += 28;
     ctx.font = "900 23px sans-serif"; ctx.textAlign = "left";
@@ -3924,7 +3990,8 @@ hr,.line,.stat-head{border-color:#E61919!important}
     var st = $("btStatus");
     isPrinting = true; $("btPrint").disabled = true;
     try {
-      var r = renderSlipBitmap384(curSlip, 140); // Reduced thermal density to lower print-head load; keep native 384-dot width.
+      await loadPersonalLogo();
+      var r = renderSlipBitmap384(curSlip, 140); // Keep the existing 384-dot printer payload and feed behaviour.
       var header = new Uint8Array([0x1d, 0x76, 0x30, 0x00, r.widthBytes & 0xff, (r.widthBytes >> 8) & 0xff, r.height & 0xff, (r.height >> 8) & 0xff]);
       var finalFeed = new Uint8Array([0x1b, 0x4a, 80]); // ESC J 80: tested 80-dot tear-off feed.
       var payload = new Uint8Array(header.length + r.bitmap.length + 2);
