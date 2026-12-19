@@ -28,3 +28,35 @@ create policy "JIO PLAY admin can update slips" on public.jio_play_slips for upd
 create policy "JIO PLAY admin can delete slips" on public.jio_play_slips for delete to authenticated using ((auth.jwt() ->> 'email') = 'golddy070@gmail.com');
 grant select, insert, update on public.jio_play_state to authenticated;
 grant select, insert, update, delete on public.jio_play_slips to authenticated;
+
+
+-- Per-account slip logos. Each authenticated account can manage only its own folder.
+insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
+values ('jio-play-logos', 'jio-play-logos', true, 1048576, array['image/png','image/jpeg','image/webp'])
+on conflict (id) do update set public = true, file_size_limit = 1048576,
+  allowed_mime_types = array['image/png','image/jpeg','image/webp'];
+
+drop policy if exists "JIO PLAY logos are publicly readable" on storage.objects;
+create policy "JIO PLAY logos are publicly readable" on storage.objects for select to public
+using (bucket_id = 'jio-play-logos');
+
+drop policy if exists "JIO PLAY users upload own logo" on storage.objects;
+create policy "JIO PLAY users upload own logo" on storage.objects for insert to authenticated
+with check (bucket_id = 'jio-play-logos' and (storage.foldername(name))[1] =
+  case when lower(coalesce(auth.jwt() ->> 'email', '')) = 'golddy070@gmail.com' then 'admin'
+  else lower(split_part(coalesce(auth.jwt() ->> 'email', ''), '@', 1)) end);
+
+drop policy if exists "JIO PLAY users update own logo" on storage.objects;
+create policy "JIO PLAY users update own logo" on storage.objects for update to authenticated
+using (bucket_id = 'jio-play-logos' and (storage.foldername(name))[1] =
+  case when lower(coalesce(auth.jwt() ->> 'email', '')) = 'golddy070@gmail.com' then 'admin'
+  else lower(split_part(coalesce(auth.jwt() ->> 'email', ''), '@', 1)) end)
+with check (bucket_id = 'jio-play-logos' and (storage.foldername(name))[1] =
+  case when lower(coalesce(auth.jwt() ->> 'email', '')) = 'golddy070@gmail.com' then 'admin'
+  else lower(split_part(coalesce(auth.jwt() ->> 'email', ''), '@', 1)) end);
+
+drop policy if exists "JIO PLAY users delete own logo" on storage.objects;
+create policy "JIO PLAY users delete own logo" on storage.objects for delete to authenticated
+using (bucket_id = 'jio-play-logos' and (storage.foldername(name))[1] =
+  case when lower(coalesce(auth.jwt() ->> 'email', '')) = 'golddy070@gmail.com' then 'admin'
+  else lower(split_part(coalesce(auth.jwt() ->> 'email', ''), '@', 1)) end);
