@@ -1675,6 +1675,15 @@ hr,.line,.stat-head{border-color:#E61919!important}
   <button type="button" id="logoutBtn" class="nav-item"><span>11. Logout</span><span class="nav-pill">↗</span></button>
   <button type="button" id="updateAppBtn" class="nav-item update-app-item"><span>12. Update App</span><span class="nav-pill">↻</span></button>
   <div id="updateAppMsg" class="update-app-msg" role="status" aria-live="polite"></div>
+  <button type="button" id="personalLogoMenuBtn" class="nav-item"><span>13. Brand Logo</span><span class="nav-pill">✦</span></button>
+  <div id="personalLogoPanel" class="result-admin-panel hide" style="padding:12px">
+    <div class="result-admin-title">My Brand Logo</div>
+    <div class="bt-status">Upload your own logo. It will appear on your slip preview and printed slip.</div>
+    <button type="button" id="personalLogoChoose" class="btn-new-head" style="width:100%;margin:7px 0">Upload / Change Brand Logo</button>
+    <button type="button" id="personalLogoRemove" class="btn-clear" style="width:100%">Remove My Logo</button>
+    <input type="file" id="personalLogoFile" accept="image/png,image/jpeg,image/webp" hidden>
+    <div class="bt-status" id="personalLogoStatus" role="status" aria-live="polite">Each account has its own separate logo.</div>
+  </div>
 </aside>
 
 <div id="app" class="site-shell hide">
@@ -2049,12 +2058,6 @@ hr,.line,.stat-head{border-color:#E61919!important}
       <button type="button" id="btPrint" class="btn-bt" style="flex:1">Bluetooth Print</button>
     </div>
     <button type="button" id="btChangeClassicPrinter" class="btn-new-head" style="width:100%;margin:5px 0">Change Bluetooth Classic Printer</button>
-    <div class="row" style="margin:6px 0;align-items:center">
-      <button type="button" id="personalLogoChoose" class="btn-new-head" style="flex:1">Upload / Change My Logo</button>
-      <button type="button" id="personalLogoRemove" class="btn-clear" style="flex:0 0 auto">Remove</button>
-      <input type="file" id="personalLogoFile" accept="image/png,image/jpeg,image/webp" hidden>
-    </div>
-    <div class="bt-status" id="personalLogoStatus" role="status" aria-live="polite">Each account has its own cloud-synced slip logo.</div>
     <div class="bt-status" id="btStatus">Ready. Streams complete slip continuously without mid-slip pauses.</div>
   </div>
   <div class="row no">
@@ -3868,6 +3871,14 @@ hr,.line,.stat-head{border-color:#E61919!important}
       status.textContent = "Your logo has been removed from your account.";
     } catch (e) { status.textContent = "Could not remove logo: " + (e.message || "Please try again."); }
   }
+  $("personalLogoMenuBtn").onclick = function() {
+    var panel = $("personalLogoPanel");
+    panel.classList.toggle("hide");
+    if (!panel.classList.contains("hide")) loadPersonalLogo().then(function() {
+      var status = $("personalLogoStatus");
+      if (status && personalLogoImage) status.textContent = "Your personal brand logo is synced.";
+    });
+  };
   $("personalLogoChoose").onclick = function() { $("personalLogoFile").click(); };
   $("personalLogoFile").onchange = function() { var file = this.files && this.files[0]; uploadPersonalLogo(file); this.value = ""; };
   $("personalLogoRemove").onclick = removePersonalLogo;
