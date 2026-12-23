@@ -13,6 +13,33 @@ function reply(body: Record<string, unknown>, status = 200) {
   });
 }
 
+
+const LIVE_RESULT_URL = "https://mazmpqbenduljkklkstm.supabase.co";
+const LIVE_RESULT_PUBLISHABLE_KEY = "sb_publishable_G4erXVdOECXxkCI6JpJvyQ_WSAq7aTX";
+
+async function fetchLiveResultMarketDays(): Promise<Record<string, number> | null> {
+  try {
+    const live = createClient(LIVE_RESULT_URL, LIVE_RESULT_PUBLISHABLE_KEY, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    const { data, error } = await live.from("live_result_data").select("data").eq("id", 1).maybeSingle();
+    if (error) throw error;
+    const markets = data?.data?.markets;
+    if (!Array.isArray(markets)) return null;
+    const days: Record<string, number> = {};
+    for (const market of markets) {
+      const name = String(market?.name || "").trim().toUpperCase();
+      const count = Number(market?.daysPerWeek);
+      if (!name || ![5, 6, 7].includes(count)) return null;
+      days[name] = count;
+    }
+    return Object.keys(days).length ? days : null;
+  } catch (error) {
+    console.warn("LIVE RESULT calendar fallback unavailable during slip validation", error);
+    return null;
+  }
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return reply({ success: false, error: "Method not allowed." }, 405);
@@ -72,13 +99,24 @@ Deno.serve(async (req: Request) => {
 
     const cloud = stateRow?.data;
     const meta = cloud && (cloud.meta || cloud);
-    const marketWorkingDays = meta?.marketWorkingDays;
+    let marketWorkingDays = meta?.marketWorkingDays;
+    const validSavedCalendar = !!marketWorkingDays && typeof marketWorkingDays === "object" &&
+      !Array.isArray(marketWorkingDays) &&
+      Object.keys(marketWorkingDays).length > 0 &&
+      Object.values(marketWorkingDays).every((days: unknown) => [5, 6, 7].includes(Number(days)));
+    // A newly assigned account may sign in before it has received the JIO PLAY
+    // calendar snapshot. Recover the same authoritative calendar used by the
+    // app, then apply the exact same market/day validation before saving.
+    if (!validSavedCalendar || !Object.prototype.hasOwnProperty.call(marketWorkingDays, marketName)) {
+      const recoveredCalendar = await fetchLiveResultMarketDays();
+      if (recoveredCalendar) marketWorkingDays = recoveredCalendar;
+    }
     if (!marketWorkingDays || typeof marketWorkingDays !== "object" || Array.isArray(marketWorkingDays)) {
-      return reply({ success: false, error: "JIO PLAY market calendar has not been synchronized by Admin yet." }, 503);
+      return reply({ success: false, error: "Market calendar is temporarily unavailable. Please retry after connection is restored." }, 503);
     }
     const daysPerWeek = Number(marketWorkingDays[marketName]);
     if (![5, 6, 7].includes(daysPerWeek)) {
-      return reply({ success: false, error: "This market is not available in the saved JIO PLAY calendar." }, 400);
+      return reply({ success: false, error: "This market is not present in the current LIVE RESULT working-day calendar." }, 400);
     }
 
     // Preserve JIO PLAY's existing 1:00 AM Hisab cutoff and evaluate in IST.
