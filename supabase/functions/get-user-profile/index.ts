@@ -13,6 +13,41 @@ function reply(body: Record<string, unknown>, status = 200) {
   });
 }
 
+
+const LIVE_RESULT_URL = "https://mazmpqbenduljkklkstm.supabase.co";
+const LIVE_RESULT_PUBLISHABLE_KEY = "sb_publishable_G4erXVdOECXxkCI6JpJvyQ_WSAq7aTX";
+
+function isValidMarketDaysMap(value: unknown): value is Record<string, number> {
+  return !!value && typeof value === "object" && !Array.isArray(value) &&
+    Object.keys(value as Record<string, unknown>).length > 0 &&
+    Object.entries(value as Record<string, unknown>).every(([name, days]) =>
+      !!name.trim() && [5, 6, 7].includes(Number(days))
+    );
+}
+
+async function fetchLiveResultMarketDays(): Promise<Record<string, number> | null> {
+  try {
+    const live = createClient(LIVE_RESULT_URL, LIVE_RESULT_PUBLISHABLE_KEY, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+    const { data, error } = await live.from("live_result_data").select("data").eq("id", 1).maybeSingle();
+    if (error) throw error;
+    const markets = data?.data?.markets;
+    if (!Array.isArray(markets)) return null;
+    const days: Record<string, number> = {};
+    for (const market of markets) {
+      const name = String(market?.name || "").trim().toUpperCase();
+      const count = Number(market?.daysPerWeek);
+      if (!name || ![5, 6, 7].includes(count)) return null;
+      days[name] = count;
+    }
+    return isValidMarketDaysMap(days) ? days : null;
+  } catch (error) {
+    console.warn("LIVE RESULT calendar fallback unavailable", error);
+    return null;
+  }
+}
+
 Deno.serve(async (req: Request) => {
   if (req.method === "OPTIONS") return new Response("ok", { headers: corsHeaders });
   if (req.method !== "POST") return reply({ success: false, error: "Method not allowed." }, 405);
@@ -89,15 +124,29 @@ Deno.serve(async (req: Request) => {
   const status = String(profile.status || "active").toLowerCase();
   if (status === "blocked") return reply({ success: false, error: "Your account is BLOCKED by Admin." }, 403);
 
+  // New and migrated users must receive the authoritative calendar even if
+  // the JIO PLAY state row predates the calendar-sync field. Keep the saved
+  // JIO PLAY copy as first choice; use LIVE RESULT only as a recovery source.
+  let marketWorkingDays = isValidMarketDaysMap(meta?.marketWorkingDays) ? meta.marketWorkingDays : null;
+  const profileHeads = Array.isArray(meta?.heads) ? meta.heads : [];
+  const calendarCoversHeads = (value: Record<string, number> | null) =>
+    !!value && profileHeads.every((name: unknown) =>
+      Object.prototype.hasOwnProperty.call(value, String(name || "").trim().toUpperCase())
+    );
+  if (!calendarCoversHeads(marketWorkingDays)) {
+    const recoveredCalendar = await fetchLiveResultMarketDays();
+    if (calendarCoversHeads(recoveredCalendar)) marketWorkingDays = recoveredCalendar;
+  }
+
   const publicState = {
-    heads: Array.isArray(meta?.heads) ? meta.heads : [],
+    heads: profileHeads,
     savedResults: meta?.savedResults && typeof meta.savedResults === "object" ? meta.savedResults : {},
     resultSlides: Array.isArray(meta?.resultSlides) ? meta.resultSlides : [],
     adminAnnouncement: meta?.adminAnnouncement && typeof meta.adminAnnouncement === "object" ? meta.adminAnnouncement : {},
     slideSpeed: Number(meta?.slideSpeed) || 5,
     headerLinkUrl: typeof meta?.headerLinkUrl === "string" ? meta.headerLinkUrl : "",
     marketConfig: meta?.marketConfig && typeof meta.marketConfig === "object" ? meta.marketConfig : {},
-    marketWorkingDays: meta?.marketWorkingDays && typeof meta.marketWorkingDays === "object" ? meta.marketWorkingDays : {},
+    marketWorkingDays: marketWorkingDays || {},
     slipCounter: Number(meta?.slipCounter) || 101,
     updatedAt: Number(meta?.updatedAt) || 0,
   };
