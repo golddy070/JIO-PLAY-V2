@@ -2400,11 +2400,26 @@ hr,.line,.stat-head{border-color:#E61919!important}
     for (var i = 0; i < leftChars.length; i++) for (var j = 0; j < rightChars.length; j++) items.push({ norm: leftChars[i] + rightChars[j], catIndex: 1, catName: CATS[1] });
     return { ok: true, items: items };
   }
+  function expandJodiRuleSpec(rawNum, mode) {
+    var match = String(rawNum).trim().match(/^(\\d{1,2})\\s*(gem|game|farak|fark)$/i);
+    if (!match) return null;
+    var target = Number(match[1]), rule = match[2].toLowerCase();
+    if (target > 10) return { ok: false, error: '"' + match[1] + '" target must be between 0 and 10' };
+    if (mode === "CLOSE") return { ok: false, error: '"' + String(rawNum).trim() + '" not allowed in CLOSE' };
+    var items = [];
+    for (var a = 0; a <= 9; a++) {
+      var b = rule === "gem" || rule === "game" ? (target - a + 10) % 10 : (a + target) % 10;
+      items.push({ norm: String(a) + String(b), catIndex: 1, catName: CATS[1] });
+    }
+    return { ok: true, items: items };
+  }
   function expandEntryTokens(rawNum, mode) {
     var clean = String(rawNum).trim();
     if (!clean) return { ok: false, error: "Empty number" };
     var cyc = expandCycleSpec(clean, mode);
     if (cyc !== null) return cyc;
+    var jodiRule = expandJodiRuleSpec(clean, mode);
+    if (jodiRule !== null) return jodiRule;
     var fmMatch = clean.match(/^(\d{2,3})\s*(?:fm|family)$/i);
     if (fmMatch) {
       if (fmMatch[1].length === 2) {
@@ -3088,6 +3103,13 @@ hr,.line,.stat-head{border-color:#E61919!important}
       if (!VALUE_SIGNS.test(rest.charAt(0))) return { numPart: pairLead[1], valPart: null, hasSign: false, badSign: true };
       return { numPart: pairLead[1], valPart: rest.slice(1).trim(), hasSign: true, badSign: false };
     }
+    var jodiRuleLead = s.match(/^(\\d{1,2}\\s*(?:gem|game|farak|fark))\\s*(.*)$/i);
+    if (jodiRuleLead) {
+      var jodiRuleRest = jodiRuleLead[2].trim();
+      if (!jodiRuleRest) return { numPart: jodiRuleLead[1], valPart: null, hasSign: false, badSign: false };
+      if (!VALUE_SIGNS.test(jodiRuleRest.charAt(0))) return { numPart: jodiRuleLead[1], valPart: null, hasSign: false, badSign: true };
+      return { numPart: jodiRuleLead[1], valPart: jodiRuleRest.slice(1).trim(), hasSign: true, badSign: false };
+    }
     var fmLead = s.match(/^(\d{2,3}\s*(?:fm|family))\s*(.*)$/i);
     if (fmLead) {
       var fmRest = fmLead[2].trim();
@@ -3124,7 +3146,8 @@ hr,.line,.stat-head{border-color:#E61919!important}
       if (!exp.ok) { errors.push(exp.error); leftovers.push(l); return; }
       var amount = null;
       if (sp.valPart !== null && sp.valPart !== "") {
-        amount = evalMath(sp.valPart);
+        var amountExpression = String(sp.valPart).trim().replace(/\\s*rs\\s*$/i, "").trim();
+        amount = evalMath(amountExpression);
         if (isNaN(amount) || amount < 0) { errors.push('"' + l + '" invalid amount'); leftovers.push(l); return; }
       }
       parsedItems.push({ rawLine: l, slipLabel: sp.numPart.trim(), items: exp.items, amount: amount, hasSign: sp.hasSign });
