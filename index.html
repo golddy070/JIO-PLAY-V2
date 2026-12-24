@@ -1444,7 +1444,12 @@ a{color:#0D47A1!important}
   <div class="brand-wordmark"><span class="brand-jio">JIO</span><span class="brand-play">PLAY</span></div>
   <div style="font-weight:800;color:#c4b5fd">Restoring secure session...</div>
   <div aria-label="Loading" style="width:28px;height:28px;border:3px solid rgba(196,181,253,.25);border-top-color:#c084fc;border-radius:50%;animation:jioSessionSpin .8s linear infinite"></div>
-  <style>@keyframes jioSessionSpin{to{transform:rotate(360deg)}}
+  <style>
+    .hisab-payout-toggle{border:0;background:transparent;color:var(--ink);font:inherit;text-align:left;padding:4px 0;text-decoration:underline;text-decoration-style:dotted;cursor:pointer}
+    .hisab-winning-details{grid-column:1/-1;display:grid;gap:7px;margin-top:8px;padding:9px;border-radius:10px;background:rgba(255,255,255,.55)}
+    .hisab-winning-entry{display:grid;gap:3px;padding:7px;border-bottom:1px solid rgba(0,0,0,.08);font-size:13px}
+    .hisab-winning-entry:last-child{border-bottom:0}
+@keyframes jioSessionSpin{to{transform:rotate(360deg)}}
 /* Date-wise professional slip history */
 .history-date-panel{background:linear-gradient(135deg,#102d49,#123c5b);border:1px solid #1b668b;border-radius:18px;padding:14px;margin:4px 0 12px;color:#f4f9ff;box-shadow:0 8px 22px rgba(4,22,40,.14)}
 .history-date-panel label{display:block;font-size:11px;font-weight:900;letter-spacing:1.3px;color:#8edfff;margin:0 0 7px}
@@ -3712,6 +3717,15 @@ hr,.line,.stat-head{border-color:#E61919!important}
     });
     return Object.keys(set).sort().reverse().map(function(k) { return { key: k, label: set[k] }; });
   }
+  var selectedHisabPayoutKey = "";
+  function normalizeSlipSession(slip, rowSession) {
+    // A slip is created for exactly one session. Its top-level session is authoritative;
+    // row-level session is only a legacy fallback for older slips without that field.
+    var top = String(slip && slip.session || "").trim().toUpperCase();
+    if (top === "OPEN" || top === "CLOSE") return top;
+    var row = String(rowSession || "").trim().toUpperCase();
+    return row === "CLOSE" ? "CLOSE" : "OPEN";
+  }
   function renderHisabTab() {
     if (!isAdmin() || !$("hisabTab") || $("hisabTab").classList.contains("hide")) return;
     var days = collectHisabDayKeys(), curDay = getHisabDayInfo(Date.now());
@@ -3733,17 +3747,26 @@ hr,.line,.stat-head{border-color:#E61919!important}
     users.forEach(function(u) { if (u.role !== "admin") ensureUserStat(u.id); });
     daySlips.forEach(function(s) {
       var uid = s.user || "admin", stObj = ensureUserStat(uid), marketName = s.head || "Unknown Market";
-      var marketStat = stObj.markets[marketName] || (stObj.markets[marketName] = { collection: 0, payout: 0 });
-      var gRes = dayResults[marketName] || null, uMults = getUserMultipliers(uid), sSess = s.session || "OPEN";
+      var marketStat = stObj.markets[marketName] || (stObj.markets[marketName] = { collection: 0, payout: 0, winningEntries: [] });
+      var gRes = dayResults[marketName] || null, uMults = getUserMultipliers(uid), sSess = normalizeSlipSession(s, "");
       getExpandedSlipRows(s).forEach(function(r) {
         var amt = Number(r.a) || 0; if (!amt) return;
         stObj.play = round2(stObj.play + amt);
         marketStat.collection = round2(marketStat.collection + amt);
         var cls = classifyNumber(r.n, "OPEN");
         if (cls.ok && gRes) {
-          var rowPayout = computeEntryPayout(cls.norm, cls.catIndex, r.session || sSess, amt, gRes, uMults);
-          stObj.payout = round2(stObj.payout + rowPayout);
-          marketStat.payout = round2(marketStat.payout + rowPayout);
+          // Never let stale row metadata turn a CLOSE slip into an OPEN win (or vice versa).
+          var entrySession = normalizeSlipSession(s, r.session);
+          var rowPayout = computeEntryPayout(cls.norm, cls.catIndex, entrySession, amt, gRes, uMults);
+          if (rowPayout > 0) {
+            stObj.payout = round2(stObj.payout + rowPayout);
+            marketStat.payout = round2(marketStat.payout + rowPayout);
+            marketStat.winningEntries.push({
+              slipId: ensureSlipId(s), user: uid, session: entrySession,
+              number: cls.norm, category: cls.catName || CATS[cls.catIndex],
+              stake: amt, payout: rowPayout
+            });
+          }
         }
       });
     });
@@ -3764,7 +3787,12 @@ hr,.line,.stat-head{border-color:#E61919!important}
         var marketNames = Object.keys(uStat.markets || {}).sort();
         var marketRows = marketNames.map(function(name) {
           var m = uStat.markets[name], net = round2(m.collection - m.payout);
-          return '<div class="hisab-market-row"><b>' + esc(name) + '</b><span>Collection: ' + esc(m.collection) + '</span><span>Payout: ' + esc(m.payout) + '</span><span class="' + (net >= 0 ? "plus-val" : "minus-val") + '">Net: ' + esc(Math.abs(net) + (net >= 0 ? "+" : "-")) + '</span></div>';
+          var payoutKey = uStat.uid + "::" + name, payoutExpanded = selectedHisabPayoutKey === payoutKey;
+          var winners = Array.isArray(m.winningEntries) ? m.winningEntries : [];
+          var winnerDetails = payoutExpanded ? '<div class="hisab-winning-details">' + (winners.length ? winners.map(function(w) {
+            return '<div class="hisab-winning-entry"><b>' + esc(w.slipId) + '</b><span>' + esc(w.session) + ' · ' + esc(w.category) + ' ' + esc(w.number) + '</span><span>Stake: ₹' + esc(w.stake) + ' · Payout: ₹' + esc(w.payout) + '</span></div>';
+          }).join("") : '<div class="bt-status">No winning entries for this market.</div>') + '</div>' : "";
+          return '<div class="hisab-market-row"><b>' + esc(name) + '</b><span>Collection: ' + esc(m.collection) + '</span><button type="button" class="hisab-payout-toggle" data-hisab-payout="' + esc(payoutKey) + '" aria-expanded="' + (payoutExpanded ? "true" : "false") + '">Payout: ' + esc(m.payout) + ' · ' + (payoutExpanded ? "Hide slips ▲" : "View winning slips ▼") + '</button><span class="' + (net >= 0 ? "plus-val" : "minus-val") + '">Net: ' + esc(Math.abs(net) + (net >= 0 ? "+" : "-")) + '</span>' + winnerDetails + '</div>';
         }).join("");
         var detail = expanded ? '<div class="hisab-market-details"><div class="hisab-market-heading">MARKET-WISE BREAKDOWN</div>' + (marketRows || '<div class="bt-status">No market entries for this user.</div>') + '<div class="hisab-market-total"><b>TOTAL</b><span>Collection: ' + esc(uStat.play) + '</span><span>Payout: ' + esc(uStat.payout) + '</span></div></div>' : "";
         return '<div class="hisab-user-card"><button type="button" class="hisab-line-item hisab-user-toggle" data-hisab-user="' + esc(uStat.uid) + '" aria-expanded="' + (expanded ? "true" : "false") + '"><span><b>' + esc(uStat.uid) + '</b><br><small>Collection: ' + esc(uStat.play) + ' · Payout: ' + esc(uStat.payout) + (uStat.commission > 0 ? " · Commission (" + esc(uStat.commissionPercent) + "%): " + esc(uStat.commission) : "") + '</small><small class="hisab-tap-hint">' + (expanded ? "Tap to close ▲" : "Tap to view market-wise breakdown ▼") + '</small></span><span class="' + (isPos ? "plus-val" : "minus-val") + '">' + esc(Math.abs(uStat.netAdmin) + (isPos ? "+" : "-")) + '</span></button>' + detail + '</div>';
@@ -3772,8 +3800,16 @@ hr,.line,.stat-head{border-color:#E61919!important}
     }
     var hisabRoot = $("hisabUserBreakdown");
     if (hisabRoot) hisabRoot.onclick = function(e) {
+      if (!isAdmin()) return;
+      var payoutButton = e.target.closest("[data-hisab-payout]");
+      if (payoutButton) {
+        var clickedPayoutKey = payoutButton.getAttribute("data-hisab-payout") || "";
+        selectedHisabPayoutKey = selectedHisabPayoutKey === clickedPayoutKey ? "" : clickedPayoutKey;
+        renderHisabTab();
+        return;
+      }
       var userButton = e.target.closest("[data-hisab-user]");
-      if (!userButton || !isAdmin()) return;
+      if (!userButton) return;
       var clickedUid = userButton.getAttribute("data-hisab-user") || "";
       selectedHisabUserId = selectedHisabUserId === clickedUid ? "" : clickedUid;
       renderHisabTab();
