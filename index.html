@@ -2401,7 +2401,7 @@ hr,.line,.stat-head{border-color:#E61919!important}
     return { ok: true, items: items };
   }
   function expandJodiRuleSpec(rawNum, mode) {
-    var match = String(rawNum).trim().match(/^(\\d{1,2})\\s*(gem|game|farak|fark)$/i);
+    var match = String(rawNum).trim().match(/^(\d{1,2})\s*(gem|game|farak|fark)$/i);
     if (!match) return null;
     var target = Number(match[1]), rule = match[2].toLowerCase();
     if (target > 10) return { ok: false, error: '"' + match[1] + '" target must be between 0 and 10' };
@@ -3103,7 +3103,7 @@ hr,.line,.stat-head{border-color:#E61919!important}
       if (!VALUE_SIGNS.test(rest.charAt(0))) return { numPart: pairLead[1], valPart: null, hasSign: false, badSign: true };
       return { numPart: pairLead[1], valPart: rest.slice(1).trim(), hasSign: true, badSign: false };
     }
-    var jodiRuleLead = s.match(/^(\\d{1,2}\\s*(?:gem|game|farak|fark))\\s*(.*)$/i);
+    var jodiRuleLead = s.match(/^(\d{1,2}\s*(?:gem|game|farak|fark))\s*(.*)$/i);
     if (jodiRuleLead) {
       var jodiRuleRest = jodiRuleLead[2].trim();
       if (!jodiRuleRest) return { numPart: jodiRuleLead[1], valPart: null, hasSign: false, badSign: false };
@@ -3146,7 +3146,7 @@ hr,.line,.stat-head{border-color:#E61919!important}
       if (!exp.ok) { errors.push(exp.error); leftovers.push(l); return; }
       var amount = null;
       if (sp.valPart !== null && sp.valPart !== "") {
-        var amountExpression = String(sp.valPart).trim().replace(/\\s*rs\\s*$/i, "").trim();
+        var amountExpression = String(sp.valPart).trim().replace(/\s*rs\s*$/i, "").trim();
         amount = evalMath(amountExpression);
         if (isNaN(amount) || amount < 0) { errors.push('"' + l + '" invalid amount'); leftovers.push(l); return; }
       }
@@ -3511,10 +3511,10 @@ hr,.line,.stat-head{border-color:#E61919!important}
   }
   function getVisibleResultSlides() { return resultSlides.filter(function(x){return x && x.visible !== false;}); }
   function cleanResultHeading(name) {
-    return String(name || "").replace(/\\s*\\(results\\)\\s*$/i,"").trim();
+    return String(name || "").replace(/\s*\\(results\\)\s*$/i,"").trim();
   }
   function resultHeadingKey(name) {
-    return cleanResultHeading(name).replace(/\\s+/g," ").toUpperCase();
+    return cleanResultHeading(name).replace(/\s+/g," ").toUpperCase();
   }
   function renderResultSlides() {
     var visible = getVisibleResultSlides();
@@ -3967,7 +3967,7 @@ hr,.line,.stat-head{border-color:#E61919!important}
     ctx.font = "900 24px monospace"; ctx.fillText("TOTAL: " + s.total, pad, y); y += 38;
     ctx.font = "900 20px sans-serif"; ctx.fillText("Warning:", pad, y); y += 27;
     ctx.font = 'bold 19px "Noto Sans Devanagari", sans-serif';
-    var warningWords = String(WARN).split(/\\s+/), warningLine = "", warningLines = [];
+    var warningWords = String(WARN).split(/\s+/), warningLine = "", warningLines = [];
     warningWords.forEach(function(word) {
       var candidate = warningLine ? warningLine + " " + word : word;
       if (warningLine && ctx.measureText(candidate).width > W - pad * 2) { warningLines.push(warningLine); warningLine = word; }
