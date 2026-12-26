@@ -1882,7 +1882,7 @@ hr,.line,.stat-head{border-color:#E61919!important}
           <input id="lNumSearch" placeholder="Search loaded number...">
           <select id="lSortSel" style="flex:0 0 44%">
             <option value="HIGH_RS">Highest ₹ First</option>
-            <option value="NUM_ASC">Number Low→High</option>
+            <option value="LOW_RS">Lowest ₹ First</option>
           </select>
         </div>
         <div id="lMultiTiles" class="load-rank-grid"></div>
@@ -3312,12 +3312,19 @@ hr,.line,.stat-head{border-color:#E61919!important}
     var gameSel = $("lGameSel") ? $("lGameSel").value : "*", sessSel = $("lSessionSel") ? $("lSessionSel").value : "OPEN";
     var titleHeader = ((!gameSel || gameSel === "*") ? "ALL GAMES" : gameSel) + " - " + ((!sessSel || sessSel === "*") ? "ALL" : sessSel);
     var limSingle = readLimitInput("limSingle"), limDouble = readLimitInput("limDouble"), limTriple = readLimitInput("limTriple"), limJk = readLimitInput("limJk"), limSangam = readLimitInput("limSangam");
+    var sortBy = $("lSortSel") ? $("lSortSel").value : "HIGH_RS";
     function applyCap(amt, cap) { var n = round2(amt); return cap > 0 ? round2(Math.max(0, n - cap)) : n; }
-    var singleLines = [];
-    DIGIT_ORDER.forEach(function(d) { var v = applyCap(snap.singleMap[d] || 0, limSingle); if (v > 0) singleLines.push(d + "=" + v + "₹"); });
+    function sortLoadEntries(entries) {
+      return entries.sort(function(a, b) {
+        var diff = sortBy === "LOW_RS" ? a[1] - b[1] : b[1] - a[1];
+        return diff || String(a[0]).localeCompare(String(b[0]), undefined, { numeric: true });
+      });
+    }
+    var singleEntries = sortLoadEntries(DIGIT_ORDER.map(function(d) { return [d, applyCap(snap.singleMap[d] || 0, limSingle)]; }).filter(function(kv) { return kv[1] > 0; }));
+    var singleLines = singleEntries.map(function(kv) { return kv[0] + "=" + kv[1] + "₹"; });
     function mapToLines(mp, cap) {
-      return Array.from(mp.entries()).sort(function(a, b) { return a[0].localeCompare(b[0], undefined, { numeric: true }); })
-        .map(function(kv) { return { k: kv[0], v: applyCap(kv[1], cap) }; }).filter(function(x) { return x.v > 0; }).map(function(x) { return x.k + "=" + x.v + "₹"; });
+      var entries = Array.from(mp.entries()).map(function(kv) { return [kv[0], applyCap(kv[1], cap)]; }).filter(function(kv) { return kv[1] > 0; });
+      return sortLoadEntries(entries).map(function(kv) { return kv[0] + "=" + kv[1] + "₹"; });
     }
     var doubleLines = mapToLines(snap.doubleMap, limDouble), tripleLines = mapToLines(snap.tripleMap, limTriple), jkLines = mapToLines(snap.jkMap, limJk), sangamLines = mapToLines(snap.sangamMap, limSangam);
     var sections = [titleHeader];
@@ -3394,8 +3401,12 @@ hr,.line,.stat-head{border-color:#E61919!important}
       var srcMap = activeLoadMode === "DOUBLE" ? doubleMap : tripleMap;
       modeTotal = round2(Array.from(srcMap.values()).reduce(function(a, b) { return a + b; }, 0));
       var qNum = ($("lNumSearch") ? $("lNumSearch").value : "").trim(), sortBy = $("lSortSel") ? $("lSortSel").value : "HIGH_RS";
-      var listArr = Array.from(srcMap.entries()).filter(function(kv) { return kv[1] > 0 && (!qNum || kv[0].indexOf(qNum) >= 0); });
-      if (sortBy === "NUM_ASC") listArr.sort(function(a, b) { return a[0].localeCompare(b[0]); });
+      var listArr = Array.from(srcMap.entries()).filter(function(kv) {
+        if (!(kv[1] > 0)) return false;
+        if (!qNum) return true;
+        return activeLoadMode === "DOUBLE" ? String(kv[0]).startsWith(qNum) : String(kv[0]).indexOf(qNum) >= 0;
+      });
+      if (sortBy === "LOW_RS") listArr.sort(function(a, b) { return a[1] - b[1] || a[0].localeCompare(b[0]); });
       else listArr.sort(function(a, b) { return b[1] - a[1] || a[0].localeCompare(b[0]); });
       $("lMultiTiles").innerHTML = listArr.length ? listArr.map(function(kv) {
         return '<div class="load-num-tile" data-ldigit="' + esc(kv[0]) + '" data-lamt="' + kv[1] + '"><span class="load-num-key">' + esc(kv[0]) + '</span><span class="load-num-rs">' + fmtRs(kv[1]) + "</span></div>";
