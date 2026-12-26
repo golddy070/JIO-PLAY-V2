@@ -3360,17 +3360,17 @@ hr,.line,.stat-head{border-color:#E61919!important}
       var sSess = s.session || "OPEN";
       if (sessSel !== "*" && sSess !== sessSel) return;
       var uid = s.user || "admin", slipAmt = 0;
+      var userMatches = uScope === "*" || String(uid).toLowerCase() === String(uScope).toLowerCase();
       getExpandedSlipRows(s).forEach(function(r) {
         if (sessSel !== "*" && (r.session || sSess) !== sessSel) return;
-        var cls = classifyNumber(r.n, "OPEN"); if (!cls.ok) return;
-        var val = Number(r.a) || 0; slipAmt = round2(slipAmt + val);
-        if (uScope === "*" || uid === uScope) {
-          if (cls.catIndex === 0 && Object.prototype.hasOwnProperty.call(singleMap, cls.norm)) singleMap[cls.norm] = round2(singleMap[cls.norm] + val);
-          else if (cls.catIndex === 1) { var dKey = cls.norm.length === 1 ? ("0" + cls.norm) : cls.norm; doubleMap.set(dKey, round2((doubleMap.get(dKey) || 0) + val)); }
-          else if (cls.catIndex === 2) { var tKey = cls.norm.padStart(3, "0"); tripleMap.set(tKey, round2((tripleMap.get(tKey) || 0) + val)); }
-          else if (cls.catIndex === 3) jkMap.set(cls.norm, round2((jkMap.get(cls.norm) || 0) + val));
-          else if (cls.catIndex === 4) sangamMap.set(cls.norm, round2((sangamMap.get(cls.norm) || 0) + val));
-        }
+        var cls = classifyNumber(r.n, "OPEN"); if (!cls.ok || !userMatches) return;
+        var val = Number(r.a) || 0;
+        slipAmt = round2(slipAmt + val);
+        if (cls.catIndex === 0 && Object.prototype.hasOwnProperty.call(singleMap, cls.norm)) singleMap[cls.norm] = round2(singleMap[cls.norm] + val);
+        else if (cls.catIndex === 1) { var dKey = cls.norm.length === 1 ? ("0" + cls.norm) : cls.norm; doubleMap.set(dKey, round2((doubleMap.get(dKey) || 0) + val)); }
+        else if (cls.catIndex === 2) { var tKey = cls.norm.padStart(3, "0"); tripleMap.set(tKey, round2((tripleMap.get(tKey) || 0) + val)); }
+        else if (cls.catIndex === 3) jkMap.set(cls.norm, round2((jkMap.get(cls.norm) || 0) + val));
+        else if (cls.catIndex === 4) sangamMap.set(cls.norm, round2((sangamMap.get(cls.norm) || 0) + val));
       });
       if (slipAmt > 0) userMap.set(uid, round2((userMap.get(uid) || 0) + slipAmt));
     });
