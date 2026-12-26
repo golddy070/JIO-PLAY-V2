@@ -3443,9 +3443,15 @@ hr,.line,.stat-head{border-color:#E61919!important}
       return round2(amt * (sub === "TP" ? m.tp : (sub === "DP" ? m.dp : m.sp)));
     }
     if (catIndex === 3) {
-      if (!resObj.isFull || sessionName !== "OPEN") return 0;
+      // JK is linked to the OPEN half-result: one side must be the
+      // published PAANA and the other side its derived single digit.
+      // Accept either entered order (8x567 or 567x8), but never
+      // same-to-same combinations such as 8x8 or 567x567.
+      if (sessionName !== "OPEN") return 0;
       var kp = clsNorm.split(PAIR_SEP);
-      return ((kp[0] === resObj.openPaana || kp[0] === resObj.openSingle) && (kp[1] === resObj.openPaana || kp[1] === resObj.openSingle)) ? round2(amt * m.jk) : 0;
+      var jkMatch = (kp[0] === resObj.openSingle && kp[1] === resObj.openPaana) ||
+                    (kp[1] === resObj.openSingle && kp[0] === resObj.openPaana);
+      return jkMatch ? round2(amt * m.jk) : 0;
     }
     if (catIndex === 4) {
       if (!resObj.isFull || sessionName !== "OPEN") return 0;
@@ -3662,8 +3668,12 @@ hr,.line,.stat-head{border-color:#E61919!important}
         if (cls.catIndex === 4 && pay > 0) { sangamPassed = round2(sangamPassed + amt); sangamPay = round2(sangamPay + pay); }
       });
     });
-    var totalPassed = round2(openPaanaPassed + openSinglePassed + (isFull ? (jodiExactPassed + closePaanaPassed + closeSinglePassed + jkPassed + sangamPassed) : 0));
-    var totalPayout = round2(openPaanaPay + openSinglePay + (isFull ? (jodiExactPay + closePaanaPay + closeSinglePay + jkPay + sangamPay) : 0));
+    // JK is determined from the OPEN half-result and therefore counts
+    // for both half and full results. Jodi, CLOSE and Sangam require full.
+    var totalPassed = round2(openPaanaPassed + openSinglePassed + jkPassed +
+      (isFull ? (jodiExactPassed + closePaanaPassed + closeSinglePassed + sangamPassed) : 0));
+    var totalPayout = round2(openPaanaPay + openSinglePay + jkPay +
+      (isFull ? (jodiExactPay + closePaanaPay + closeSinglePay + sangamPay) : 0));
     $("vOutput").innerHTML =
       '<div class="verify-card passed"><b>Open PAANA (' + esc(openPaana) + ')</b><span>Play: <b>' + openPaanaPassed + '</b> · Pay: <b>' + openPaanaPay + '</b></span></div>' +
       '<div class="verify-card passed"><b>Open Single (' + esc(openSingle) + ')</b><span>Play: <b>' + openSinglePassed + '</b> · Pay: <b>' + openSinglePay + '</b></span></div>' +
