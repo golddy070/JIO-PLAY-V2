@@ -2697,6 +2697,100 @@ hr,.line,.stat-head{border-color:#E61919!important}
     }
   }
 
+  var storeManagementCache = { stores: [], members: [], myRole: "" };
+  async function callStoreManagement(action, payload) {
+    if (!supabaseClient) throw new Error("Cloud connection is unavailable.");
+    var result = await supabaseClient.functions.invoke("store-management", { body: Object.assign({ action: action }, payload || {}) });
+    if (result.error || !result.data || !result.data.success) throw new Error((result.data && result.data.error) || (result.error && result.error.message) || "Store Management request failed.");
+    return result.data;
+  }
+  function fillStoreSelect(id, includeBlank) {
+    var select = $(id); if (!select) return;
+    var current = select.value;
+    var options = includeBlank ? '<option value="">Select store</option>' : "";
+    options += storeManagementCache.stores.map(function(store) {
+      return '<option value="' + esc(store.id) + '">' + esc(store.name) + '</option>';
+    }).join("");
+    select.innerHTML = options;
+    if (Array.from(select.options).some(function(o) { return o.value === current; })) select.value = current;
+  }
+  function renderStoreManagement(data) {
+    storeManagementCache = data || { stores: [], members: [], myRole: "" };
+    var admin = isAdmin(), myStore = currentUser && currentUser.store;
+    if ($("storeRoleBadge")) $("storeRoleBadge").textContent = admin ? "SUPER ADMIN" : String(storeManagementCache.myRole || (myStore && myStore.role) || "EMPLOYEE").toUpperCase();
+    if ($("storeCreateBox")) $("storeCreateBox").classList.toggle("hide", !admin);
+    if ($("storeAssignBox")) $("storeAssignBox").classList.toggle("hide", !admin);
+    fillStoreSelect("storeEmployeeStore", admin);
+    fillStoreSelect("storeAssignStore", true);
+    if (!admin && myStore && $("storeEmployeeStore")) {
+      $("storeEmployeeStore").innerHTML = '<option value="' + esc(myStore.id) + '">' + esc(myStore.name) + '</option>';
+      $("storeEmployeeStore").value = myStore.id;
+    }
+    if (!admin && $("storeAssignBox")) $("storeAssignBox").classList.add("hide");
+    var rows = (storeManagementCache.stores || []).map(function(store) {
+      var members = (storeManagementCache.members || []).filter(function(m) { return String(m.store_id) === String(store.id); });
+      return '<div class="hisab-user-card"><div class="hisab-line-item"><b>' + esc(store.name) + '</b><span class="tag">' + members.length + ' members</span></div>' +
+        (members.length ? members.map(function(m) {
+          return '<div class="hisab-line-item"><span>' + esc(m.username || "Unknown user") + '</span><span class="tag">' + esc(String(m.store_role || "employee").toUpperCase()) + '</span>' +
+            (admin ? '<button type="button" class="logout-mini" data-store-remove="' + esc(m.username || "") + '">Remove</button>' : '') + '</div>';
+        }).join("") : '<div class="bt-status">No employees assigned yet.</div>') +
+        (admin ? '<div class="row"><input class="store-rename-input" data-store-rename="' + esc(store.id) + '" value="' + esc(store.name) + '" aria-label="Store name"><button type="button" class="btn-bt" data-store-save="' + esc(store.id) + '">Rename</button></div>' : '') +
+        '</div>';
+    }).join("");
+    if ($("storeListBox")) $("storeListBox").innerHTML = rows || '<div class="bt-status">No stores have been created yet.</div>';
+    if ($("storeStatusMsg")) $("storeStatusMsg").textContent = admin ? "Super Admin: create stores, assign employees and transfer them between stores." : (myStore ? "Assigned store: " + myStore.name + ". You can create employee logins only for this store." : "No store is assigned to this account. Contact Super Admin.");
+  }
+  async function loadStoreManagement() {
+    if (!currentUser || !supabaseClient) return;
+    if (!isAdmin() && !(currentUser.store && currentUser.store.id)) {
+      renderStoreManagement({ stores: [], members: [], myRole: "" }); return;
+    }
+    if ($("storeStatusMsg")) $("storeStatusMsg").textContent = "Loading stores and employees…";
+    try { renderStoreManagement(await callStoreManagement("list")); }
+    catch (error) { if ($("storeStatusMsg")) $("storeStatusMsg").textContent = error.message || "Could not load Store Management."; }
+  }
+  if ($("storeCreateBtn")) $("storeCreateBtn").onclick = async function() {
+    var name = ($("storeNewName").value || "").trim();
+    if (name.length < 2) { $("storeStatusMsg").textContent = "Enter a store name (at least 2 characters)."; return; }
+    this.disabled = true;
+    try { await callStoreManagement("create_store", { name: name }); $("storeNewName").value = ""; await loadStoreManagement(); }
+    catch (error) { $("storeStatusMsg").textContent = error.message; }
+    finally { this.disabled = false; }
+  };
+  if ($("storeCreateEmployeeBtn")) $("storeCreateEmployeeBtn").onclick = async function() {
+    var username = ($("storeEmployeeUid").value || "").trim().toLowerCase(), password = $("storeEmployeePassword").value || "";
+    var storeId = $("storeEmployeeStore").value;
+    if (!/^[a-z0-9]{3,20}$/.test(username) || password.length < 8 || !storeId) { $("storeStatusMsg").textContent = "Enter a valid User ID, password (8+ characters), and store."; return; }
+    this.disabled = true;
+    try { await callStoreManagement("create_employee", { username: username, password: password, store_id: storeId }); $("storeEmployeeUid").value = ""; $("storeEmployeePassword").value = ""; await loadStoreManagement(); }
+    catch (error) { $("storeStatusMsg").textContent = error.message; }
+    finally { this.disabled = false; }
+  };
+  if ($("storeAssignBtn")) $("storeAssignBtn").onclick = async function() {
+    var username = ($("storeAssignUid").value || "").trim().toLowerCase(), storeId = $("storeAssignStore").value;
+    if (!/^[a-z0-9]{3,20}$/.test(username) || !storeId) { $("storeStatusMsg").textContent = "Enter an existing User ID and choose a store."; return; }
+    this.disabled = true;
+    try { await callStoreManagement("transfer", { username: username, store_id: storeId, store_role: $("storeAssignRole").value }); $("storeAssignUid").value = ""; await loadStoreManagement(); }
+    catch (error) { $("storeStatusMsg").textContent = error.message; }
+    finally { this.disabled = false; }
+  };
+  if ($("storeRefreshBtn")) $("storeRefreshBtn").onclick = loadStoreManagement;
+  if ($("storeListBox")) $("storeListBox").onclick = async function(event) {
+    var rename = event.target.closest("[data-store-save]");
+    var remove = event.target.closest("[data-store-remove]");
+    try {
+      if (rename) {
+        var id = rename.getAttribute("data-store-save");
+        var input = $("storeListBox").querySelector('[data-store-rename="' + id + '"]');
+        await callStoreManagement("rename_store", { store_id: id, name: input ? input.value : "" });
+      } else if (remove) {
+        if (!window.confirm("Remove this employee from their current store?")) return;
+        await callStoreManagement("remove", { username: remove.getAttribute("data-store-remove") });
+      } else return;
+      await loadStoreManagement();
+    } catch (error) { if ($("storeStatusMsg")) $("storeStatusMsg").textContent = error.message; }
+  };
+
   function applyRolePermissions() {
     var admin = isAdmin();
     var storeRole = currentUser && currentUser.store ? String(currentUser.store.role || "employee") : "";
