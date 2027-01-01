@@ -4607,7 +4607,7 @@ hr,.line,.stat-head{border-color:#E61919!important}
   $("lRefreshBanner").onclick = function() { if (supabaseClient) pullStateFromSupabase(true); else renderLoadingTab(); $("lRefreshText").textContent = "Updated ✓"; setTimeout(function() { $("lRefreshText").textContent = "Kindly check after every 5 min.. (Tap to Refresh)"; }, 2000); };
 
   if ($("hisabDaySel")) $("hisabDaySel").onchange = function() { selectedHisabDayKey = this.value; renderHisabTab(); };
-  if ($("hisabRefreshBtn")) $("hisabRefreshBtn").onclick = function() { if (supabaseClient) pullStateFromSupabase(true); renderHisabTab(); };
+  if ($("hisabRefreshBtn")) $("hisabRefreshBtn").onclick = async function() { var btn = this; btn.disabled = true; var oldText = btn.textContent; btn.textContent = "Refreshing…"; try { if (supabaseClient) await pullStateFromSupabase(true); await loadStoreManagement(); renderHisabTab(); } catch (error) { var summary = $("storeHisabSummary"); if (summary) summary.textContent = "Could not refresh store data: " + String(error && error.message || error); } finally { btn.disabled = false; btn.textContent = oldText; } };
   if ($("copyFinalHisabBtn")) $("copyFinalHisabBtn").onclick = function() { if (isAdmin() && $("adminFinalSlipPre")) copyTextReliable($("adminFinalSlipPre").textContent, this, "Copy Final Slip"); };
   if ($("shareFinalHisabBtn")) $("shareFinalHisabBtn").onclick = function() {
     if (!isAdmin() || !$("adminFinalSlipPre")) return;
