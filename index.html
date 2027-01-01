@@ -2164,7 +2164,8 @@ hr,.line,.stat-head{border-color:#E61919!important}
       status: st,
       multipliers: normalizeMultipliers(u.multipliers),
       commissionEnabled: String(u.role || "user").toLowerCase() !== "admin" && u.commissionEnabled === true,
-      commissionPercent: (isFinite(Number(u.commissionPercent)) && Number(u.commissionPercent) >= 0 && Number(u.commissionPercent) <= 100) ? round2(u.commissionPercent) : 0
+      commissionPercent: (isFinite(Number(u.commissionPercent)) && Number(u.commissionPercent) >= 0 && Number(u.commissionPercent) <= 100) ? round2(u.commissionPercent) : 0,
+      store: u.store && typeof u.store === "object" ? { id: String(u.store.id || ""), name: String(u.store.name || ""), role: String(u.store.role || "employee") } : null
     };
   }
   function normalizeMarketConfig(cfg, headList) {
@@ -2585,12 +2586,17 @@ hr,.line,.stat-head{border-color:#E61919!important}
           // Keep a snapshot of this device's slips before merging cloud history.
           // Only slips absent from the server are pending uploads; re-uploading
           // every cloud slip here caused slow, repeated writes on each refresh.
+          var storeId = currentUser.store && currentUser.store.id ? String(currentUser.store.id) : "";
+          var isStoreMember = !!storeId;
           var localOwnSlips = hist.filter(function(s) {
             return String(s.user || "").trim().toLowerCase() === ownId;
           });
           var remoteKeys = {};
           slipHistoryResult.data.slips.forEach(function(s) {
-            if (!s || typeof s !== "object" || String(s.user || "").trim().toLowerCase() !== ownId) return;
+            if (!s || typeof s !== "object") return;
+            var belongsToStore = isStoreMember && String(s.storeId || "") === storeId;
+            var belongsToUser = String(s.user || "").trim().toLowerCase() === ownId;
+            if (!belongsToUser && !belongsToStore) return;
             var key = ensureSlipKey(s); if (key) remoteKeys[key] = true;
           });
           var mergedByKey = {};
@@ -2598,7 +2604,10 @@ hr,.line,.stat-head{border-color:#E61919!important}
             var key = ensureSlipKey(s); if (key) mergedByKey[key] = s;
           });
           slipHistoryResult.data.slips.forEach(function(s) {
-            if (!s || typeof s !== "object" || String(s.user || "").trim().toLowerCase() !== ownId) return;
+            if (!s || typeof s !== "object") return;
+            var belongsToStore = isStoreMember && String(s.storeId || "") === storeId;
+            var belongsToUser = String(s.user || "").trim().toLowerCase() === ownId;
+            if (!belongsToUser && !belongsToStore) return;
             var key = ensureSlipKey(s); if (key) mergedByKey[key] = s;
           });
           hist = Object.keys(mergedByKey).map(function(key) { return mergedByKey[key]; }).sort(function(a,b) { return Number(b.t || 0) - Number(a.t || 0); });
