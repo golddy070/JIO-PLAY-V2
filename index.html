@@ -2133,6 +2133,7 @@ hr,.line,.stat-head{border-color:#E61919!important}
     <div class="stat-group">
       <div class="stat-head"><b>Verify Slip / Payout</b><span class="tag">STORE</span></div>
       <div class="bt-status">Enter the printed slip ID. JIO PLAY checks the original cloud record and this store's paid register.</div>
+      <div class="admin-only"><label for="payoutStoreSelect">Choose store</label><select id="payoutStoreSelect" style="width:100%"><option value="">Select store</option></select></div>
       <div class="row">
         <input id="payoutSlipId" autocomplete="off" maxlength="120" placeholder="Enter Slip ID">
         <button type="button" id="payoutVerifyBtn" class="btn-bt" style="flex:0 0 auto">Verify</button>
@@ -2893,6 +2894,7 @@ hr,.line,.stat-head{border-color:#E61919!important}
     if ($("storeAssignBox")) $("storeAssignBox").classList.toggle("hide", !admin);
     if ($("storeEmployeeBox")) $("storeEmployeeBox").classList.toggle("hide", !canManageEmployees);
     fillStoreSelect("storeEmployeeStore", admin);
+    fillStoreSelect("payoutStoreSelect", true);
     fillStoreSelect("storeAssignStore", true);
     if (!admin && myStore && $("storeEmployeeStore")) {
       $("storeEmployeeStore").innerHTML = '<option value="' + esc(myStore.id) + '">' + esc(myStore.name) + '</option>';
@@ -4538,7 +4540,9 @@ hr,.line,.stat-head{border-color:#E61919!important}
   var payoutBusy = false;
   async function callSlipPayout(action, payload) {
     if (!supabaseClient) throw new Error("Cloud connection is unavailable.");
-    var result = await supabaseClient.functions.invoke("verify-slip-payout", { body: Object.assign({ action: action }, payload || {}) });
+    payload = Object.assign({}, payload || {});
+    if (isAdmin()) { var selectedStore = $("payoutStoreSelect") ? $("payoutStoreSelect").value : ""; if (!selectedStore) throw new Error("Select a store first."); payload.store_id = selectedStore; }
+    var result = await supabaseClient.functions.invoke("verify-slip-payout", { body: Object.assign({ action: action }, payload) });
     if (result.error || !result.data || !result.data.success) throw new Error((result.data && result.data.error) || (result.error && result.error.message) || "Slip payout request failed.");
     return result.data;
   }
@@ -4651,7 +4655,7 @@ hr,.line,.stat-head{border-color:#E61919!important}
     }
     if (n === 3) renderDataTab();
     if (n === 4) renderUserList(); if (n === 5) { populateUserSelects(); updatePublishedResultReadout(); }
-    if (n === 6) renderLoadingTab(); if (n === 7) { renderHisabTab(); loadStoreManagement().then(function() { if (!$("hisabTab").classList.contains("hide")) renderHisabTab(); }); } if (n === 8) renderMarketTab(); if (n === 9) loadStoreManagement(); if (n === 10) { resetPayoutCheck(); loadPayoutRegister(); }
+    if (n === 6) renderLoadingTab(); if (n === 7) { renderHisabTab(); loadStoreManagement().then(function() { if (!$("hisabTab").classList.contains("hide")) renderHisabTab(); }); } if (n === 8) renderMarketTab(); if (n === 9) loadStoreManagement(); if (n === 10) { resetPayoutCheck(); if (isAdmin()) loadStoreManagement().then(loadPayoutRegister); else loadPayoutRegister(); }
   }
 
   $("openMenu").onclick = openDrawer; $("closeMenu").onclick = closeDrawer; $("drawerBackdrop").onclick = closeDrawer;
@@ -4693,7 +4697,8 @@ hr,.line,.stat-head{border-color:#E61919!important}
   $("t1").onclick = function() { switchTab(1); }; $("t2").onclick = function() { switchTab(2); }; $("t3").onclick = function() { switchTab(3); };
   if ($("t6")) $("t6").onclick = function() { switchTab(6); }; if ($("t7")) $("t7").onclick = function() { switchTab(7); };
   $("t5").onclick = function() { switchTab(5); };
-  if ($("t4")) $("t4").onclick = function() { switchTab(4); }; if ($("t8")) $("t8").onclick = function() { switchTab(8); }; if ($("t9")) $("t9").onclick = function() { switchTab(9); };\n  if ($("t10")) $("t10").onclick = function() { switchTab(10); };\n  if ($("payoutVerifyBtn")) $("payoutVerifyBtn").onclick = verifyPayoutSlip;\n  if ($("payoutConfirmBtn")) $("payoutConfirmBtn").onclick = confirmSlipPayout;\n  if ($("payoutRegisterRefresh")) $("payoutRegisterRefresh").onclick = loadPayoutRegister;\n  if ($("payoutSlipId")) $("payoutSlipId").addEventListener("keydown", function(event) { if (event.key === "Enter") verifyPayoutSlip(); });
+  if ($("t4")) $("t4").onclick = function() { switchTab(4); }; if ($("t8")) $("t8").onclick = function() { switchTab(8); }; if ($("t9")) $("t9").onclick = function() { switchTab(9); };\n  if ($("t10")) $("t10").onclick = function() { switchTab(10); };\n  if ($("payoutVerifyBtn")) $("payoutVerifyBtn").onclick = verifyPayoutSlip;\n  if ($("payoutConfirmBtn")) $("payoutConfirmBtn").onclick = confirmSlipPayout;\n  if ($("payoutRegisterRefresh")) $("payoutRegisterRefresh").onclick = loadPayoutRegister;
+  if ($("payoutStoreSelect")) $("payoutStoreSelect").onchange = function() { resetPayoutCheck(); loadPayoutRegister(); };\n  if ($("payoutSlipId")) $("payoutSlipId").addEventListener("keydown", function(event) { if (event.key === "Enter") verifyPayoutSlip(); });
 
   $("sessionSel").onchange = updateSessionUI;
   $("head").onchange = function() { hi = +$("head").value; sv("jio_play_hi_v24", hi); updateSessionUI(); };
