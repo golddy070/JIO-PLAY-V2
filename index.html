@@ -2138,6 +2138,10 @@ hr,.line,.stat-head{border-color:#E61919!important}
         <input id="payoutSlipId" autocomplete="off" maxlength="120" placeholder="Enter Slip ID">
         <button type="button" id="payoutVerifyBtn" class="btn-bt" style="flex:0 0 auto">Verify</button>
       </div>
+      <label for="payoutSlipDate">Slip date (select the date printed on the slip)</label>
+      <div class="row">
+        <input id="payoutSlipDate" type="date" aria-label="Slip date" style="width:100%">
+      </div>
       <div id="payoutVerifyResult" class="bt-status" role="status" aria-live="polite">No slip checked yet.</div>
       <div id="payoutActionBox" class="hide">
         <div class="hisab-line-item"><span>Slip owner</span><b id="payoutSlipOwner">-</b></div>
@@ -4592,7 +4596,8 @@ hr,.line,.stat-head{border-color:#E61919!important}
     $("payoutVerifyBtn").disabled = true;
     resetPayoutCheck("Checking original slip…");
     try {
-      var data = await callSlipPayout("lookup", { cloud_key: cloudKey });
+      var selectedSlipDate = $("payoutSlipDate") ? $("payoutSlipDate").value : "";
+      var data = await callSlipPayout("lookup", { cloud_key: cloudKey, slip_date: selectedSlipDate });
       if (data.status === "not_found") { resetPayoutCheck("NOT FOUND — this slip is not registered in your store."); return; }
       if (data.status === "already_paid") {
         var p = data.payout || {};
