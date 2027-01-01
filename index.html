@@ -2008,6 +2008,7 @@ hr,.line,.stat-head{border-color:#E61919!important}
       <div id="hisabResultsList" class="hide" style="padding-top:8px"></div>
     </div>
     <div class="stat-group"><div class="stat-head"><b>All Users Hisab Breakdown</b><span id="hisabUserCount">0</span></div><div id="hisabUserBreakdown"></div></div>
+    <div class="stat-group" id="storeHisabCard"><div class="stat-head"><b>Store-wise HISAB</b><span id="storeHisabMemberCount">0 members</span></div><div class="row"><select id="hisabStoreSelect" aria-label="Select store for HISAB"><option value="">Loading stores…</option></select></div><div id="storeHisabSummary" class="bt-status">Select a store to view member-wise HISAB.</div><div id="storeHisabBreakdown"></div></div>
     <div class="stat-group" id="adminFinalSlipCard"><div class="stat-head"><b>Admin Final Hisab Slip</b><span>ADMIN</span></div><div id="adminFinalSlipPre" class="hisab-slip-pre"></div><div class="row" style="margin-bottom:2px"><button type="button" id="copyFinalHisabBtn" class="btn-copy">Copy Final Slip</button><button type="button" id="shareFinalHisabBtn" class="btn-share">Share</button></div></div>
   </div>
 
@@ -3948,6 +3949,49 @@ hr,.line,.stat-head{border-color:#E61919!important}
     var row = String(rowSession || "").trim().toUpperCase();
     return row === "CLOSE" ? "CLOSE" : "OPEN";
   }
+  var selectedHisabStoreId = "";
+  function renderStoreHisab(dayKey) {
+    var select = $("hisabStoreSelect"), summary = $("storeHisabSummary"), root = $("storeHisabBreakdown");
+    if (!select || !summary || !root) return;
+    var stores = Array.isArray(storeManagementCache.stores) ? storeManagementCache.stores : [];
+    var members = Array.isArray(storeManagementCache.members) ? storeManagementCache.members : [];
+    var prior = selectedHisabStoreId || select.value;
+    select.innerHTML = '<option value="">Select store</option>' + stores.map(function(st) { return '<option value="' + esc(st.id) + '">' + esc(st.name) + '</option>'; }).join("");
+    if (stores.some(function(st) { return String(st.id) === String(prior); })) selectedHisabStoreId = String(prior);
+    else if (stores.length === 1) selectedHisabStoreId = String(stores[0].id);
+    else selectedHisabStoreId = "";
+    select.value = selectedHisabStoreId;
+    if (!selectedHisabStoreId) { summary.textContent = stores.length ? "Select a store to view member-wise HISAB." : "No stores found. Refresh Store Management and try again."; root.innerHTML = ""; $("storeHisabMemberCount").textContent = "0 members"; return; }
+    var store = stores.find(function(st) { return String(st.id) === selectedHisabStoreId; });
+    var storeMembers = members.filter(function(m) { return String(m.store_id) === selectedHisabStoreId && m.username; });
+    var dayResults = savedResults[dayKey] || {}, daySlips = hist.filter(function(s) {
+      return String(s.storeId || "") === selectedHisabStoreId && getHisabDayInfo(s.t || Date.now()).key === dayKey;
+    });
+    var totals = { play:0, payout:0 }, rows = storeMembers.map(function(m) {
+      var uid = String(m.username).toLowerCase(), profile = users.find(function(u) { return String(u.id || "").toLowerCase() === uid; });
+      var item = { uid:uid, role:String(m.store_role || "employee"), play:0, payout:0, markets:{} };
+      daySlips.filter(function(s) { return String(s.user || "").toLowerCase() === uid; }).forEach(function(s) {
+        var market = s.head || "Unknown Market", ms = item.markets[market] || (item.markets[market] = { play:0, payout:0 });
+        var result = dayResults[market] || null, mults = getUserMultipliers(uid);
+        getExpandedSlipRows(s).forEach(function(r) {
+          var amt = Number(r.a) || 0; if (!amt) return;
+          item.play = round2(item.play + amt); ms.play = round2(ms.play + amt);
+          var cls = classifyNumber(r.n, "OPEN");
+          if (cls.ok && result) {
+            var pay = computeEntryPayout(cls.norm, cls.catIndex, normalizeSlipSession(s, r.session), amt, result, mults);
+            item.payout = round2(item.payout + pay); ms.payout = round2(ms.payout + pay);
+          }
+        });
+      });
+      totals.play = round2(totals.play + item.play); totals.payout = round2(totals.payout + item.payout);
+      item.marketsList = Object.keys(item.markets).sort().map(function(name) { var m = item.markets[name]; return '<div class="hisab-market-row"><b>' + esc(name) + '</b><span>Passed play: ₹' + esc(m.play) + '</span><span>Payout: ₹' + esc(m.payout) + '</span><span class="' + (m.play-m.payout >= 0 ? "plus-val" : "minus-val") + '">Net: ₹' + esc(round2(m.play-m.payout)) + '</span></div>'; }).join("");
+      item.role = item.role.charAt(0).toUpperCase() + item.role.slice(1);
+      return item;
+    });
+    $("storeHisabMemberCount").textContent = rows.length + " members";
+    summary.innerHTML = '<b>' + esc(store ? store.name : "Store") + '</b> · Passed play: ₹' + esc(totals.play) + ' · Payout: ₹' + esc(totals.payout) + ' · Net: ₹' + esc(round2(totals.play-totals.payout)) + '<br><small>Day: ' + esc(getHisabDayInfo(new Date(dayKey + "T12:00:00").getTime()).label) + '</small>';
+    root.innerHTML = rows.length ? rows.map(function(item) { return '<div class="hisab-line-item" style="display:block;margin-top:7px"><b>' + esc(item.uid) + ' (' + esc(item.role) + ')</b><div style="font-size:12px;margin-top:4px">Passed play: ₹' + esc(item.play) + ' · Payout: ₹' + esc(item.payout) + ' · Net: ₹' + esc(round2(item.play-item.payout)) + '</div>' + (item.marketsList ? '<div class="hisab-market-details">' + item.marketsList + '</div>' : '<small>No slips for this day.</small>') + '</div>'; }).join("") : '<div class="bt-status">No members assigned to this store.</div>';
+  }
   function renderHisabTab() {
     if (!isAdmin() || !$("hisabTab") || $("hisabTab").classList.contains("hide")) return;
     var days = collectHisabDayKeys(), curDay = getHisabDayInfo(Date.now());
@@ -3955,6 +3999,7 @@ hr,.line,.stat-head{border-color:#E61919!important}
     var sel = $("hisabDaySel");
     if (sel) { sel.innerHTML = days.map(function(d) { return '<option value="' + esc(d.key) + '">' + esc(d.label) + "</option>"; }).join(""); sel.value = selectedHisabDayKey; }
     var activeDayObj = days.find(function(d) { return d.key === selectedHisabDayKey; }) || curDay;
+    renderStoreHisab(activeDayObj.key);
     if ($("hisabDayBadge")) $("hisabDayBadge").textContent = activeDayObj.label;
     var dayResults = savedResults[activeDayObj.key] || {}, resGames = Object.keys(dayResults);
     if ($("hisabResultCount")) $("hisabResultCount").textContent = String(resGames.length);
@@ -4037,6 +4082,8 @@ hr,.line,.stat-head{border-color:#E61919!important}
       renderHisabTab();
     };
   }
+
+  if ($("hisabStoreSelect")) $("hisabStoreSelect").onchange = function() { selectedHisabStoreId = this.value; renderStoreHisab(selectedHisabDayKey || getHisabDayInfo(Date.now()).key); };
 
   function renderMarketTab() {
     if (!isAdmin() || !$("mktHeadingsList")) return;
