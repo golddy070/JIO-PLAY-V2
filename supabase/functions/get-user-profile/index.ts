@@ -151,6 +151,23 @@ Deno.serve(async (req: Request) => {
     updatedAt: Number(meta?.updatedAt) || 0,
   };
 
+  const { data: storeMembership, error: storeMembershipError } = await admin
+    .from("jio_store_members")
+    .select("store_id,store_role")
+    .eq("user_id", authUser.id)
+    .maybeSingle();
+  if (storeMembershipError) {
+    console.error("get-user-profile store membership lookup failed", storeMembershipError);
+    return reply({ success: false, error: "Could not verify your store access." }, 503);
+  }
+  let storeContext: Record<string, unknown> | null = null;
+  if (storeMembership) {
+    const { data: storeRow, error: storeError } = await admin.from("jio_stores")
+      .select("id,name").eq("id", storeMembership.store_id).maybeSingle();
+    if (storeError) return reply({ success: false, error: "Could not load your assigned store." }, 503);
+    if (storeRow) storeContext = { id: storeRow.id, name: storeRow.name, role: storeMembership.store_role };
+  }
+
   return reply({
     success: true,
     user: {
@@ -158,6 +175,7 @@ Deno.serve(async (req: Request) => {
       role: "user",
       status: status === "paused" ? "paused" : "active",
       multipliers: profile.multipliers && typeof profile.multipliers === "object" ? profile.multipliers : {},
+      store: storeContext,
     },
     state: publicState,
   });
