@@ -3964,8 +3964,15 @@ hr,.line,.stat-head{border-color:#E61919!important}
     if (!selectedHisabStoreId) { summary.textContent = stores.length ? "Select a store to view member-wise HISAB." : "No stores found. Refresh Store Management and try again."; root.innerHTML = ""; $("storeHisabMemberCount").textContent = "0 members"; return; }
     var store = stores.find(function(st) { return String(st.id) === selectedHisabStoreId; });
     var storeMembers = members.filter(function(m) { return String(m.store_id) === selectedHisabStoreId && m.username; });
+    var memberIds = {};
+    storeMembers.forEach(function(m) { memberIds[String(m.username || "").trim().toLowerCase()] = true; });
     var dayResults = savedResults[dayKey] || {}, daySlips = hist.filter(function(s) {
-      return String(s.storeId || "") === selectedHisabStoreId && getHisabDayInfo(s.t || Date.now()).key === dayKey;
+      var slipStoreId = String(s.storeId || "").trim();
+      var slipUser = String(s.user || "").trim().toLowerCase();
+      // Older slips predate store tagging. Resolve those by the current store membership
+      // username, while an explicit storeId always takes precedence after transfers.
+      var belongsToStore = slipStoreId ? slipStoreId === selectedHisabStoreId : !!memberIds[slipUser];
+      return belongsToStore && !!memberIds[slipUser] && getHisabDayInfo(s.t || Date.now()).key === dayKey;
     });
     var totals = { play:0, payout:0 }, rows = storeMembers.map(function(m) {
       var uid = String(m.username).toLowerCase(), profile = users.find(function(u) { return String(u.id || "").toLowerCase() === uid; });
@@ -4044,7 +4051,8 @@ hr,.line,.stat-head{border-color:#E61919!important}
       slipLines.push((uStat.uid.charAt(0).toUpperCase() + uStat.uid.slice(1)) + "=" + Math.abs(uStat.netAdmin) + (uStat.netAdmin >= 0 ? "+" : "-"));
     });
     slipLines.push("=========");
-    slipLines.push(activeDayObj.weekday + " final Hisab = " + Math.abs(signedSum) + (signedSum >= 0 ? "+" : "-"));
+    var finalDayWeekday = getHisabDayInfo(new Date(activeDayObj.key + "T12:00:00").getTime()).weekday;
+    slipLines.push(finalDayWeekday + " final Hisab = " + Math.abs(signedSum) + (signedSum >= 0 ? "+" : "-"));
     if ($("adminFinalSlipPre")) $("adminFinalSlipPre").textContent = slipLines.join("\n");
     if ($("hisabUserCount")) $("hisabUserCount").textContent = String(rowsArr.length);
     if ($("hisabUserBreakdown")) {
