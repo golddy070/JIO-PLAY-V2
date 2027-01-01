@@ -21,6 +21,16 @@ alter table public.jio_play_slips add column if not exists store_id uuid referen
 alter table public.jio_play_slips add column if not exists created_by uuid references auth.users(id) on delete set null;
 create index if not exists jio_play_slips_store_created_idx on public.jio_play_slips(store_id, created_at desc);
 
+-- Backfill existing slips only when the stored username maps exactly to a
+-- JIO PLAY Auth account that already has a store membership.
+update public.jio_play_slips as slips
+set store_id = members.store_id,
+    created_by = auth_user.id
+from auth.users as auth_user
+join public.jio_store_members as members on members.user_id = auth_user.id
+where lower(auth_user.email) = lower(trim(slips.data->>'user')) || '@users.jio-play-v2.invalid'
+  and slips.store_id is null;
+
 alter table public.jio_stores enable row level security;
 alter table public.jio_store_members enable row level security;
 -- All store mutations and reads are performed by authenticated Edge Functions
