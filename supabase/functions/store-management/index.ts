@@ -109,9 +109,15 @@ Deno.serve(async (req: Request) => {
     const listed = Array.isArray(page?.data?.meta?.users) ? page.data.meta.users : [];
     const userProfile = listed.find((u: any) => String(u?.id || "").trim().toLowerCase() === uid && String(u?.role || "user") !== "admin");
     if (!userProfile) return reply({ success: false, error: "User ID was not found in JIO PLAY." }, 404);
-    const { data: authList, error: listErr } = await db.auth.admin.listUsers({ page: 1, perPage: 1000 });
-    const target = (authList?.users || []).find((u: any) => usernameOf(u) === uid);
-    if (listErr || !target) return reply({ success: false, error: "Secure employee login was not found." }, 404);
+    let target: any = null;
+    for (let pageNo = 1; pageNo <= 100; pageNo++) {
+      const { data: authList, error: listErr } = await db.auth.admin.listUsers({ page: pageNo, perPage: 1000 });
+      if (listErr) return reply({ success: false, error: "Could not search secure employee logins." }, 503);
+      const pageUsers = authList?.users || [];
+      target = pageUsers.find((u: any) => usernameOf(u) === uid) || null;
+      if (target || pageUsers.length < 1000) break;
+    }
+    if (!target) return reply({ success: false, error: "Secure employee login was not found." }, 404);
     if (action === "remove") {
       const { error } = await db.from("jio_store_members").delete().eq("user_id", target.id);
       if (error) return reply({ success: false, error: "Could not remove store assignment." }, 503);
