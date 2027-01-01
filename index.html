@@ -3370,7 +3370,14 @@ hr,.line,.stat-head{border-color:#E61919!important}
 
   function getScopedSlips(selectedUserScope) {
     if (!currentUser) return [];
-    if (!isAdmin()) return hist.filter(function(s) { return (s.user || "admin").toLowerCase() === currentUser.id.toLowerCase(); });
+    if (!isAdmin()) {
+      var assignedStoreId = currentUser.store && currentUser.store.id ? String(currentUser.store.id) : "";
+      return hist.filter(function(s) {
+        var ownSlip = String(s.user || "admin").trim().toLowerCase() === String(currentUser.id || "").trim().toLowerCase();
+        var storeSlip = assignedStoreId && String(s.storeId || "") === assignedStoreId;
+        return ownSlip || storeSlip;
+      });
+    }
     if (!selectedUserScope || selectedUserScope === "*") return hist;
     return hist.filter(function(s) { return (s.user || "admin").toLowerCase() === selectedUserScope.toLowerCase(); });
   }
@@ -3406,7 +3413,7 @@ hr,.line,.stat-head{border-color:#E61919!important}
         expList.some(function(r) { return String(r.n).toLowerCase().indexOf(q) >= 0; });
     });
     var dayLabel = (collectHisabDayKeys().find(function(d) { return d.key === dateKey; }) || getHisabDayInfo(Date.now())).label;
-    if ($("hDateSummary")) $("hDateSummary").textContent = dayLabel + " · " + filtered.length + " slip" + (filtered.length === 1 ? "" : "s") + " · " + (isAdmin() ? "All selected users" : "Your slips only") + (slipHistorySyncError ? " · Cloud sync issue: " + slipHistorySyncError : "");
+    if ($("hDateSummary")) $("hDateSummary").textContent = dayLabel + " · " + filtered.length + " slip" + (filtered.length === 1 ? "" : "s") + " · " + (isAdmin() ? "All selected users" : (currentUser.store && currentUser.store.id ? "Store slips" : "Your slips only")) + (slipHistorySyncError ? " · Cloud sync issue: " + slipHistorySyncError : "");
     $("hlist").innerHTML = filtered.length ? filtered.map(function(item) {
       var s = item.s, sid = ensureSlipId(s), sess = s.session || "OPEN";
       var uTag = isAdmin() ? '<span class="history-user">User: ' + esc(s.user || "admin") + '</span>' : "";
