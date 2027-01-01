@@ -4655,7 +4655,8 @@ hr,.line,.stat-head{border-color:#E61919!important}
     $("t5").className = n === 5 ? "nav-item on admin-only" : "nav-item admin-only";
     if ($("t4")) $("t4").className = n === 4 ? "nav-item on admin-only" : "nav-item admin-only";
     if ($("t8")) $("t8").className = n === 8 ? "nav-item on admin-only" : "nav-item admin-only";
-    if ($("t9")) $("t9").className = n === 9 ? "nav-item on store-access" : "nav-item store-access";\n    if ($("t10")) $("t10").className = n === 10 ? "nav-item on store-access" : "nav-item store-access";
+    if ($("t9")) $("t9").className = n === 9 ? "nav-item on store-access" : "nav-item store-access";
+    if ($("t10")) $("t10").className = n === 10 ? "nav-item on store-access" : "nav-item store-access";
     if (n === 1) updateSessionUI();
     if (n === 2) {
       renderHistory();
@@ -4713,8 +4714,13 @@ hr,.line,.stat-head{border-color:#E61919!important}
   $("t1").onclick = function() { switchTab(1); }; $("t2").onclick = function() { switchTab(2); }; $("t3").onclick = function() { switchTab(3); };
   if ($("t6")) $("t6").onclick = function() { switchTab(6); }; if ($("t7")) $("t7").onclick = function() { switchTab(7); };
   $("t5").onclick = function() { switchTab(5); };
-  if ($("t4")) $("t4").onclick = function() { switchTab(4); }; if ($("t8")) $("t8").onclick = function() { switchTab(8); }; if ($("t9")) $("t9").onclick = function() { switchTab(9); };\n  if ($("t10")) $("t10").onclick = function() { switchTab(10); };\n  if ($("payoutVerifyBtn")) $("payoutVerifyBtn").onclick = verifyPayoutSlip;\n  if ($("payoutConfirmBtn")) $("payoutConfirmBtn").onclick = confirmSlipPayout;\n  if ($("payoutRegisterRefresh")) $("payoutRegisterRefresh").onclick = loadPayoutRegister;
-  if ($("payoutStoreSelect")) $("payoutStoreSelect").onchange = function() { resetPayoutCheck(); loadPayoutRegister(); };\n  if ($("payoutSlipId")) $("payoutSlipId").addEventListener("keydown", function(event) { if (event.key === "Enter") verifyPayoutSlip(); });
+  if ($("t4")) $("t4").onclick = function() { switchTab(4); }; if ($("t8")) $("t8").onclick = function() { switchTab(8); }; if ($("t9")) $("t9").onclick = function() { switchTab(9); };
+  if ($("t10")) $("t10").onclick = function() { switchTab(10); };
+  if ($("payoutVerifyBtn")) $("payoutVerifyBtn").onclick = verifyPayoutSlip;
+  if ($("payoutConfirmBtn")) $("payoutConfirmBtn").onclick = confirmSlipPayout;
+  if ($("payoutRegisterRefresh")) $("payoutRegisterRefresh").onclick = loadPayoutRegister;
+  if ($("payoutStoreSelect")) $("payoutStoreSelect").onchange = function() { resetPayoutCheck(); loadPayoutRegister(); };
+  if ($("payoutSlipId")) $("payoutSlipId").addEventListener("keydown", function(event) { if (event.key === "Enter") verifyPayoutSlip(); });
 
   $("sessionSel").onchange = updateSessionUI;
   $("head").onchange = function() { hi = +$("head").value; sv("jio_play_hi_v24", hi); updateSessionUI(); };
