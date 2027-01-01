@@ -17,6 +17,7 @@ create index if not exists jio_slip_payouts_store_paid_at_idx
 
 alter table public.jio_slip_payouts enable row level security;
 revoke all on public.jio_slip_payouts from anon, authenticated;
+grant all on public.jio_slip_payouts to service_role;
 
 -- Once paid, the original slip is immutable so its identity/data cannot be swapped.
 create or replace function public.jio_prevent_paid_slip_mutation()
