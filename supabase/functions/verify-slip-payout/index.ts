@@ -81,19 +81,12 @@ Deno.serve(async (req: Request) => {
       const { data: existing, error: existingErr } = await db.from("jio_slip_payouts").select("cloud_key,paid_amount,paid_by_username,paid_at").eq("cloud_key", cloudKey).maybeSingle();
       if (existingErr) return reply({ success: false, error: "Could not check the payout register." }, 503);
       if (existing) return reply({ success: true, status: "already_paid", payout: existing });
-      const { data: inserted, error: insertErr } = await db.from("jio_slip_payouts").insert({
-        cloud_key: cloudKey, store_id: storeId, slip_owner: String(found.row.data?.user || "Unknown"),
-        market: String(found.row.data?.head || "Unknown"), paid_amount: amount,
-        paid_by: actor.id, paid_by_username: isAdmin ? "ADMIN" : username
-      }).select("cloud_key,paid_amount,paid_by_username,paid_at").single();
-      if (insertErr) {
-        if (insertErr.code === "23505") {
-          const { data: winner } = await db.from("jio_slip_payouts").select("cloud_key,paid_amount,paid_by_username,paid_at").eq("cloud_key", cloudKey).maybeSingle();
-          return reply({ success: true, status: "already_paid", payout: winner });
-        }
-        return reply({ success: false, error: "Could not save payout. No payment status was changed." }, 503);
-      }
-      return reply({ success: true, status: "paid", payout: inserted });
+      const { data: transition, error: transitionErr } = await db.rpc("jio_record_slip_payout", {
+        p_cloud_key: cloudKey, p_store_id: storeId, p_paid_amount: amount,
+        p_paid_by: actor.id, p_paid_by_username: isAdmin ? "ADMIN" : username
+      });
+      if (transitionErr || !transition) return reply({ success: false, error: "Could not safely record payout. No payment status was changed." }, 503);
+      return reply({ success: true, status: transition.status, payout: transition.payout });
     } catch (error) { return reply({ success: false, error: error instanceof Error ? error.message : "Payout failed." }, 503); }
   }
 
