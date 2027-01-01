@@ -3020,10 +3020,23 @@ hr,.line,.stat-head{border-color:#E61919!important}
   function clearLoginSession() {
     try { window.localStorage.removeItem(LOGIN_SESSION_KEY); } catch (e) {}
   }
+  function withSessionRestoreTimeout(promise, label) {
+    return Promise.race([
+      promise,
+      new Promise(function(_, reject) {
+        window.setTimeout(function() {
+          reject(new Error(label + " timed out. Please sign in again."));
+        }, 12000);
+      })
+    ]);
+  }
   async function restoreSavedSession() {
     try {
       if (supabaseClient) {
-        var sessionResult = await supabaseClient.auth.getSession();
+        var sessionResult = await withSessionRestoreTimeout(
+          supabaseClient.auth.getSession(),
+          "Secure session restore"
+        );
         var sessionUser = sessionResult.data && sessionResult.data.session && sessionResult.data.session.user;
         if (!sessionResult.error && sessionUser) {
           var sessionEmail = String(sessionUser.email || "").toLowerCase();
@@ -3032,16 +3045,19 @@ hr,.line,.stat-head{border-color:#E61919!important}
             saveLoginSession(currentUser); enterApp(); return;
           }
           var sessionUid = String((sessionUser.email || "").split("@")[0] || "").toLowerCase();
-          await loadCloudUserList();
+          await withSessionRestoreTimeout(loadCloudUserList(), "User profile restore");
           var rememberedUser = users.find(function(u) { return String(u.id || "").toLowerCase() === sessionUid && u.role !== "admin"; });
           if (rememberedUser && rememberedUser.status !== "blocked") {
             currentUser = normalizeUserObj(rememberedUser);
             saveLoginSession(currentUser); enterApp(); return;
           }
-          await supabaseClient.auth.signOut();
+          await withSessionRestoreTimeout(supabaseClient.auth.signOut(), "Session sign-out");
         }
       }
-    } catch (restoreError) { console.warn("Session restore failed", restoreError); }
+    } catch (restoreError) {
+      console.warn("Session restore failed", restoreError);
+      showLoginStatus("Secure session restore timed out. Please sign in again.", true);
+    }
     clearLoginSession(); showLogin();
   }
   function enterApp() {
