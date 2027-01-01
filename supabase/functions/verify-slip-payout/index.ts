@@ -23,6 +23,7 @@ Deno.serve(async (req: Request) => {
   if (authErr || !auth.user) return reply({ success: false, error: "Your login session is invalid. Please sign in again." }, 401);
   const actor = auth.user, email = String(actor.email || "").toLowerCase(), isAdmin = email === ADMIN_EMAIL;
   const username = usernameOf(actor);
+  if (!isAdmin && String(actor.app_metadata?.jio_status || "active").toLowerCase() !== "active") return reply({ success: false, error: "This account is not active. Contact your store manager or Super Admin." }, 403);
   if (!isAdmin && (!/^[a-z0-9]{3,20}$/.test(username) || email !== username + "@users.jio-play-v2.invalid" || String(actor.app_metadata?.jio_role || "") !== "user")) {
     return reply({ success: false, error: "This account is not authorized to verify store slips." }, 403);
   }
