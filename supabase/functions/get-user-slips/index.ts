@@ -60,14 +60,18 @@ Deno.serve(async (req: Request) => {
   }
   if (status !== "active") return reply({ success: false, error: status === "paused" ? "Your account is paused." : "Your account is blocked." }, 403);
 
+  const { data: membership, error: membershipError } = await db
+    .from("jio_store_members").select("store_id,store_role").eq("user_id", authUser.id).maybeSingle();
+  if (membershipError) return reply({ success: false, error: "Could not verify store membership." }, 503);
+
   const slips: Record<string, unknown>[] = [];
   const pageSize = 1000;
   for (let offset = 0; ; offset += pageSize) {
-    const { data, error } = await db.from("jio_play_slips")
-      .select("cloud_key,data")
-      .eq("data->>user", username)
-      .order("created_at", { ascending: false })
-      .range(offset, offset + pageSize - 1);
+    let query = db.from("jio_play_slips").select("cloud_key,data,created_at,store_id,created_by")
+      .order("created_at", { ascending: false }).range(offset, offset + pageSize - 1);
+    if (membership?.store_id) query = query.eq("store_id", membership.store_id);
+    else query = query.eq("data->>user", username);
+    const { data, error } = await query;
     if (error) {
       console.error("get-user-slips database read failed", error);
       return reply({ success: false, error: "Could not load your saved slips from the shared database." }, 503);
@@ -76,6 +80,8 @@ Deno.serve(async (req: Request) => {
       const slip = row.data;
       if (slip && typeof slip === "object" && !Array.isArray(slip)) {
         if (!slip.cloudKey) slip.cloudKey = row.cloud_key;
+        if (row.created_by) slip.createdByUserId = row.created_by;
+        if (row.store_id) slip.storeId = row.store_id;
         slips.push(slip as Record<string, unknown>);
       }
     }
