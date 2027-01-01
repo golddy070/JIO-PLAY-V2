@@ -143,9 +143,17 @@ Deno.serve(async (req: Request) => {
   const cloudKey = String(slip.cloudKey || "").trim();
   if (!/^[a-zA-Z0-9_-]{8,120}$/.test(cloudKey)) return reply({ success: false, error: "Slip identifier is invalid." }, 400);
 
+  const { data: storeMembership, error: storeMembershipError } = await db
+    .from("jio_store_members").select("store_id").eq("user_id", authUser.id).maybeSingle();
+  if (storeMembershipError) {
+    console.error("save-user-slip store membership lookup failed", storeMembershipError);
+    return reply({ success: false, error: "Could not verify your store assignment." }, 503);
+  }
   const { error: saveError } = await db.from("jio_play_slips").upsert({
     cloud_key: cloudKey,
     data: slip,
+    store_id: storeMembership?.store_id || null,
+    created_by: authUser.id,
   }, { onConflict: "cloud_key" });
   if (saveError) {
     console.error("save-user-slip database write failed", saveError);
