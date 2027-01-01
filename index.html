@@ -4456,7 +4456,7 @@ hr,.line,.stat-head{border-color:#E61919!important}
     }
     if (n === 3) renderDataTab();
     if (n === 4) renderUserList(); if (n === 5) { populateUserSelects(); updatePublishedResultReadout(); }
-    if (n === 6) renderLoadingTab(); if (n === 7) renderHisabTab(); if (n === 8) renderMarketTab(); if (n === 9) loadStoreManagement();
+    if (n === 6) renderLoadingTab(); if (n === 7) { renderHisabTab(); loadStoreManagement().then(function() { if (!$("hisabTab").classList.contains("hide")) renderHisabTab(); }); } if (n === 8) renderMarketTab(); if (n === 9) loadStoreManagement();
   }
 
   $("openMenu").onclick = openDrawer; $("closeMenu").onclick = closeDrawer; $("drawerBackdrop").onclick = closeDrawer;
