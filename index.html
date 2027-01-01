@@ -1677,6 +1677,7 @@ hr,.line,.stat-head{border-color:#E61919!important}
   <button type="button" id="toggleLinkSettings" class="nav-item admin-only"><span>9. Link Settings</span><span class="nav-pill">↗</span></button>
   <div id="linkSettingsPanel" class="result-admin-panel admin-only hide"><div class="result-admin-title">Header Link</div><input id="headerLinkInput" type="url" placeholder="Paste destination URL (https://...)"><button type="button" id="saveHeaderLinkBtn" class="btn-primary" style="width:100%;margin-top:8px">Save Link</button><div id="headerLinkMsg" class="bt-status" aria-live="polite"></div></div>
   <button type="button" id="t4" class="nav-item admin-only"><span>10. Sync / Users</span></button>
+  <button type="button" id="t9" class="nav-item store-access hide"><span>11. Store Management</span></button>
   <button type="button" id="logoutBtn" class="nav-item"><span>11. Logout</span><span class="nav-pill">↗</span></button>
   <button type="button" id="updateAppBtn" class="nav-item update-app-item"><span>12. Update App</span><span class="nav-pill">↻</span></button>
   <div id="updateAppMsg" class="update-app-msg" role="status" aria-live="polite"></div>
@@ -1952,6 +1953,34 @@ hr,.line,.stat-head{border-color:#E61919!important}
     </div>
     <div class="stat-group"><div class="stat-head"><b>All Users Hisab Breakdown</b><span id="hisabUserCount">0</span></div><div id="hisabUserBreakdown"></div></div>
     <div class="stat-group" id="adminFinalSlipCard"><div class="stat-head"><b>Admin Final Hisab Slip</b><span>ADMIN</span></div><div id="adminFinalSlipPre" class="hisab-slip-pre"></div><div class="row" style="margin-bottom:2px"><button type="button" id="copyFinalHisabBtn" class="btn-copy">Copy Final Slip</button><button type="button" id="shareFinalHisabBtn" class="btn-share">Share</button></div></div>
+  </div>
+
+  <!-- TAB 9: STORE MANAGEMENT -->
+  <div id="storeTab" class="hide store-access">
+    <div class="stat-group">
+      <div class="stat-head"><b>Store Management</b><span id="storeRoleBadge">STORE</span></div>
+      <div id="storeStatusMsg" class="bt-status" role="status" aria-live="polite">Loading store access…</div>
+    </div>
+    <div class="stat-group" id="storeCreateBox">
+      <div class="stat-head"><b>Create Store</b></div>
+      <div class="row"><input id="storeNewName" maxlength="80" placeholder="New store name"><button type="button" id="storeCreateBtn" class="btn-new-head">Create</button></div>
+    </div>
+    <div class="stat-group">
+      <div class="stat-head"><b>Add Employee Login</b></div>
+      <div class="row"><select id="storeEmployeeStore" aria-label="Employee store"></select></div>
+      <div class="row"><input id="storeEmployeeUid" maxlength="20" placeholder="Employee User ID"><input id="storeEmployeePassword" type="password" autocomplete="new-password" placeholder="Password (8+ chars)"></div>
+      <button type="button" id="storeCreateEmployeeBtn" class="btn-primary" style="width:100%">Create Employee</button>
+    </div>
+    <div class="stat-group" id="storeAssignBox">
+      <div class="stat-head"><b>Assign / Transfer Existing Employee</b></div>
+      <div class="row"><input id="storeAssignUid" maxlength="20" placeholder="Existing JIO PLAY User ID"></div>
+      <div class="row"><select id="storeAssignStore" aria-label="Destination store"></select><select id="storeAssignRole" aria-label="Store role"><option value="employee">Employee</option><option value="manager">Manager</option><option value="owner">Owner</option></select></div>
+      <button type="button" id="storeAssignBtn" class="btn-primary" style="width:100%">Assign / Transfer</button>
+    </div>
+    <div class="stat-group">
+      <div class="stat-head"><b>Stores &amp; Employees</b><button type="button" id="storeRefreshBtn" class="btn-bt">Refresh</button></div>
+      <div id="storeListBox"></div>
+    </div>
   </div>
 
   <!-- TAB 5: VERIFY RESULT -->
@@ -2670,6 +2699,9 @@ hr,.line,.stat-head{border-color:#E61919!important}
 
   function applyRolePermissions() {
     var admin = isAdmin();
+    var storeRole = currentUser && currentUser.store ? String(currentUser.store.role || "employee") : "";
+    var storeAllowed = admin || !!(currentUser && currentUser.store && currentUser.store.id);
+    document.querySelectorAll(".store-access").forEach(function(el) { el.classList.toggle("hide", !storeAllowed); });
     document.querySelectorAll(".admin-only").forEach(function(el) {
       if (el.id === "resultAdminPanel") {
         el.classList.toggle("hide", !admin || !resultAdminPanelOpen);
@@ -4181,8 +4213,8 @@ hr,.line,.stat-head{border-color:#E61919!important}
     if (!keepAppHidden) $("app").classList.remove("hide");
     window.scrollTo(0, 0);
     resetArm($("clr"), "Clear"); resetArm($("dreset"), "Delete Heading Data");
-    var tabPanels = { 1: "desk", 2: "hist", 3: "data", 4: "sync", 5: "verifyTab", 6: "loadingTab", 7: "hisabTab", 8: "marketTab" };
-    var appPanelIds = ["desk", "hist", "data", "sync", "verifyTab", "loadingTab", "hisabTab", "marketTab"];
+    var tabPanels = { 1: "desk", 2: "hist", 3: "data", 4: "sync", 5: "verifyTab", 6: "loadingTab", 7: "hisabTab", 8: "marketTab", 9: "storeTab" };
+    var appPanelIds = ["desk", "hist", "data", "sync", "verifyTab", "loadingTab", "hisabTab", "marketTab", "storeTab"];
     appPanelIds.forEach(function(id) {
       var panel = $(id);
       if (!panel) return;
@@ -4201,6 +4233,7 @@ hr,.line,.stat-head{border-color:#E61919!important}
     $("t5").className = n === 5 ? "nav-item on" : "nav-item";
     if ($("t4")) $("t4").className = n === 4 ? "nav-item on admin-only" : "nav-item admin-only";
     if ($("t8")) $("t8").className = n === 8 ? "nav-item on admin-only" : "nav-item admin-only";
+    if ($("t9")) $("t9").className = n === 9 ? "nav-item on store-access" : "nav-item store-access";
     if (n === 1) updateSessionUI();
     if (n === 2) {
       renderHistory();
@@ -4216,7 +4249,7 @@ hr,.line,.stat-head{border-color:#E61919!important}
     }
     if (n === 3) renderDataTab();
     if (n === 4) renderUserList(); if (n === 5) { populateUserSelects(); updatePublishedResultReadout(); }
-    if (n === 6) renderLoadingTab(); if (n === 7) renderHisabTab(); if (n === 8) renderMarketTab();
+    if (n === 6) renderLoadingTab(); if (n === 7) renderHisabTab(); if (n === 8) renderMarketTab(); if (n === 9) loadStoreManagement();
   }
 
   $("openMenu").onclick = openDrawer; $("closeMenu").onclick = closeDrawer; $("drawerBackdrop").onclick = closeDrawer;
@@ -4258,7 +4291,7 @@ hr,.line,.stat-head{border-color:#E61919!important}
   $("t1").onclick = function() { switchTab(1); }; $("t2").onclick = function() { switchTab(2); }; $("t3").onclick = function() { switchTab(3); };
   if ($("t6")) $("t6").onclick = function() { switchTab(6); }; if ($("t7")) $("t7").onclick = function() { switchTab(7); };
   $("t5").onclick = function() { switchTab(5); };
-  if ($("t4")) $("t4").onclick = function() { switchTab(4); }; if ($("t8")) $("t8").onclick = function() { switchTab(8); };
+  if ($("t4")) $("t4").onclick = function() { switchTab(4); }; if ($("t8")) $("t8").onclick = function() { switchTab(8); }; if ($("t9")) $("t9").onclick = function() { switchTab(9); };
 
   $("sessionSel").onchange = updateSessionUI;
   $("head").onchange = function() { hi = +$("head").value; sv("jio_play_hi_v24", hi); updateSessionUI(); };
