@@ -2021,7 +2021,7 @@ hr,.line,.stat-head{border-color:#E61919!important}
       <div class="stat-head"><b>Create Store</b></div>
       <div class="row"><input id="storeNewName" maxlength="80" placeholder="New store name"><button type="button" id="storeCreateBtn" class="btn-new-head">Create</button></div>
     </div>
-    <div class="stat-group">
+    <div class="stat-group" id="storeEmployeeBox">
       <div class="stat-head"><b>Add Employee Login</b></div>
       <div class="row"><select id="storeEmployeeStore" aria-label="Employee store"></select></div>
       <div class="row"><input id="storeEmployeeUid" maxlength="20" placeholder="Employee User ID"><input id="storeEmployeePassword" type="password" autocomplete="new-password" placeholder="Password (8+ chars)"></div>
@@ -2773,9 +2773,12 @@ hr,.line,.stat-head{border-color:#E61919!important}
   function renderStoreManagement(data) {
     storeManagementCache = data || { stores: [], members: [], myRole: "" };
     var admin = isAdmin(), myStore = currentUser && currentUser.store;
-    if ($("storeRoleBadge")) $("storeRoleBadge").textContent = admin ? "SUPER ADMIN" : String(storeManagementCache.myRole || (myStore && myStore.role) || "EMPLOYEE").toUpperCase();
+    var storeRole = admin ? "admin" : String(storeManagementCache.myRole || (myStore && myStore.role) || "employee").toLowerCase();
+    var canManageEmployees = admin || storeRole === "owner" || storeRole === "manager";
+    if ($("storeRoleBadge")) $("storeRoleBadge").textContent = admin ? "SUPER ADMIN" : storeRole.toUpperCase();
     if ($("storeCreateBox")) $("storeCreateBox").classList.toggle("hide", !admin);
     if ($("storeAssignBox")) $("storeAssignBox").classList.toggle("hide", !admin);
+    if ($("storeEmployeeBox")) $("storeEmployeeBox").classList.toggle("hide", !canManageEmployees);
     fillStoreSelect("storeEmployeeStore", admin);
     fillStoreSelect("storeAssignStore", true);
     if (!admin && myStore && $("storeEmployeeStore")) {
@@ -2794,7 +2797,7 @@ hr,.line,.stat-head{border-color:#E61919!important}
         '</div>';
     }).join("");
     if ($("storeListBox")) $("storeListBox").innerHTML = rows || '<div class="bt-status">No stores have been created yet.</div>';
-    if ($("storeStatusMsg")) $("storeStatusMsg").textContent = admin ? "Super Admin: create stores, assign employees and transfer them between stores." : (myStore ? "Assigned store: " + myStore.name + ". You can create employee logins only for this store." : "No store is assigned to this account. Contact Super Admin.");
+    if ($("storeStatusMsg")) $("storeStatusMsg").textContent = admin ? "Super Admin: create stores, assign employees and transfer them between stores." : (myStore ? (canManageEmployees ? "Assigned store: " + myStore.name + ". You can create employee logins only for this store." : "Assigned store: " + myStore.name + ". You can view and work with slips for this store.") : "No store is assigned to this account. Contact Super Admin.");
   }
   async function loadStoreManagement() {
     if (!currentUser || !supabaseClient) return;
