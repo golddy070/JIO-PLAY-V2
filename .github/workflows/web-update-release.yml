@@ -1,0 +1,51 @@
+name: Publish JIO-PLAY Web Update
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - "index.html"
+      - ".github/workflows/web-update-release.yml"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: jio-play-web-update
+  cancel-in-progress: false
+
+jobs:
+  publish-web-update:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout latest web source
+        uses: actions/checkout@v4
+
+      - name: Prepare web update bundle
+        id: bundle
+        run: |
+          npm run copy-web
+          BUNDLE_ID="jio-play-${GITHUB_RUN_ID}"
+          NATIVE_COMPATIBILITY="$(node -p "require('./package.json').nativeCompatibility || 1")"
+          sed -i "s/__JIO_PLAY_BUILD_ID__/${BUNDLE_ID}/g" www/index.html
+          sed -i "s/__JIO_PLAY_NATIVE_COMPATIBILITY__/${NATIVE_COMPATIBILITY}/g" www/index.html
+          (cd www && zip -qr ../JIO-PLAY-web.zip .)
+          test -s JIO-PLAY-web.zip
+          echo "bundle_id=${BUNDLE_ID}" >> "$GITHUB_OUTPUT"
+          echo "native_compatibility=${NATIVE_COMPATIBILITY}" >> "$GITHUB_OUTPUT"
+
+      - name: Publish web-only release for the in-app updater
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.bundle.outputs.bundle_id }}
+          name: JIO-PLAY Web Update ${{ github.run_number }}
+          target_commitish: ${{ github.sha }}
+          files: JIO-PLAY-web.zip
+          body: |
+            JIO-PLAY web-only update bundle.
+            Native compatibility: ${{ steps.bundle.outputs.native_compatibility }}
+            This release updates the app's web interface without building or replacing the Android APK.
+          generate_release_notes: false
+          make_latest: true
